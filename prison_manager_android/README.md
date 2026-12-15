@@ -6,6 +6,8 @@ Gioco gestionale offline in italiano, con visuale isometrica 2D. Include detenut
 
 Il progetto include una GitHub Action che compila automaticamente l'APK di debug su un runner Android-ready.
 
+Per provare subito la versione corrente, scarica [Prison Manager v0.3 APK](https://raw.githubusercontent.com/lucapaduano/Prison/sturdy-sniffle/prison_manager_android/downloads/PrisonManager-v0.3.apk). Su Android potrebbe essere necessario autorizzare l'installazione da questa sorgente.
+
 1. Crea un repository GitHub e carica il contenuto di questa cartella.
 2. Apri la scheda **Actions** del repository.
 3. Avvia **Build Android APK** (oppure attendi un push con modifiche al progetto Android).
