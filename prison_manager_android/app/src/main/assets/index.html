@@ -276,6 +276,8 @@
     }
     .pause-panel {
       width: min(390px, 100%);
+      max-height: 94dvh;
+      overflow: auto;
       padding: 24px;
       border: 1px solid #587260;
       border-radius: 16px;
@@ -317,6 +319,8 @@
     .restart-actions .danger { border-color: #b66b59; background: #70443d; }
     .pause-panel h2 { margin: 0 0 5px; color: var(--gold); font-size: 26px; }
     .pause-panel p { margin: 0 0 18px; color: var(--muted); }
+    .pause-panel #audioStatus { margin: 12px 0 0; color: #ffb6a9; }
+    .pause-panel #audioStatus:empty { display: none; }
     .pause-actions { display: grid; gap: 9px; }
     .pause-actions button {
       padding: 11px;
@@ -498,7 +502,7 @@
     </main>
     <footer class="bottom">
       <span id="status">Selezionato: Cella</span>
-      <span>Prison Manager · v0.5</span>
+      <span>Prison Manager · v0.6</span>
     </footer>
   </div>
 
@@ -509,9 +513,11 @@
       <div class="pause-actions">
         <button class="primary" id="resumeGame">▶ Riprendi</button>
         <button id="pauseSave">💾 Salva partita</button>
+        <button id="audioToggle" aria-pressed="false">🔇 Attiva suono di sottofondo</button>
         <button id="pausePeople">☷ Gestisci personaggi</button>
         <button id="restartGame">↻ Ricomincia partita</button>
       </div>
+      <p id="audioStatus" role="status" aria-live="polite"></p>
     </div>
   </section>
 
@@ -570,15 +576,18 @@
         <div class="situation-stats">
           <div class="situation-stat"><strong id="situationCash">€0</strong><br>Cassa disponibile</div>
           <div class="situation-stat"><strong id="situationPeople">0/0</strong><br>Detenuti / posti</div>
-          <div class="situation-stat"><strong id="situationGuards">0</strong><br>Guardie attive</div>
+          <div class="situation-stat"><strong id="situationGuards">0</strong><br>Guardie disponibili / totali</div>
           <div class="situation-stat"><strong id="situationReputation">0</strong><br>Fama</div>
         </div>
+        <p class="situation-progress">Ogni giorno i bisogni vengono soddisfatti se le strutture e i fondi lo consentono. Il bilancio previsto esclude pasti (€35) e cure (€100). Il lavoro e la sicurezza dipendono dalle condizioni all'inizio della giornata.</p>
+        <p class="situation-progress">Sulla mappa: punto rosso = bisogno urgente; trattino chiaro = guardia fuori turno. I movimenti illustrano l'ultima attività e non ritardano i servizi.</p>
         <p class="situation-progress" id="progressHint">Tocca una casella libera per costruire.</p>
         <div class="situation-log" id="log">Carcere appena fondato. Costruisci le prime celle.</div>
       </div>
     </div>
   </section>
 
+  <script src="ambient-audio.js"></script>
   <script>
     (() => {
       'use strict';
@@ -631,6 +640,7 @@
           hygiene: 70 + Math.floor(Math.random() * 31),
           energy: 75 + Math.floor(Math.random() * 26),
           working: false,
+          onDuty: true,
           activity: 'Passeggiata',
           x, y,
           targetX: Math.random() * (N - 1),
@@ -647,6 +657,7 @@
         if (!Number.isFinite(character.hygiene)) character.hygiene = 85;
         if (!Number.isFinite(character.energy)) character.energy = 85;
         if (typeof character.working !== 'boolean') character.working = false;
+        if (typeof character.onDuty !== 'boolean') character.onDuty = true;
         if (typeof character.activity !== 'string') character.activity = 'Passeggiata';
         if (!Number.isFinite(character.x)) character.x = Math.random() * (N - 1);
         if (!Number.isFinite(character.y)) character.y = Math.random() * (N - 1);
@@ -688,6 +699,55 @@
         toast.timer = setTimeout(() => element.classList.remove('show'), 1800);
       }
 
+      let audioGeneration = 0;
+
+      function updateAudioButton() {
+        const button = document.getElementById('audioToggle');
+        const playing = !!window.PrisonAmbientAudio && window.PrisonAmbientAudio.isPlaying();
+        button.textContent = playing ? '🔊 Disattiva suono di sottofondo' : '🔇 Attiva suono di sottofondo';
+        button.setAttribute('aria-pressed', String(playing));
+      }
+
+      async function stopAmbientAudio() {
+        audioGeneration++;
+        const button = document.getElementById('audioToggle');
+        button.disabled = false;
+        try {
+          if (window.PrisonAmbientAudio) await window.PrisonAmbientAudio.stop();
+        } catch (error) {
+          console.error('Errore arresto audio:', error);
+          document.getElementById('audioStatus').textContent = 'Impossibile arrestare il suono.';
+        } finally {
+          updateAudioButton();
+        }
+      }
+
+      async function toggleAmbientAudio() {
+        const button = document.getElementById('audioToggle');
+        const status = document.getElementById('audioStatus');
+        status.textContent = '';
+        if (window.PrisonAmbientAudio && window.PrisonAmbientAudio.isPlaying()) {
+          await stopAmbientAudio();
+          return;
+        }
+        const generation = ++audioGeneration;
+        button.disabled = true;
+        try {
+          if (!window.PrisonAmbientAudio) throw new Error('Modulo audio non disponibile');
+          await window.PrisonAmbientAudio.start();
+        } catch (error) {
+          if (generation === audioGeneration) {
+            console.error('Errore avvio audio:', error);
+            status.textContent = 'Impossibile attivare il suono su questo dispositivo.';
+          }
+        } finally {
+          if (generation === audioGeneration) {
+            button.disabled = false;
+            updateAudioButton();
+          }
+        }
+      }
+
       function capacity() {
         return grid.flat().filter(type => type === 'cell').length * 2;
       }
@@ -724,10 +784,18 @@
 
       function dailyEconomy() {
         const buildings = grid.flat();
-        const workIncome = inmates.filter(character => character.working).length * 15;
+        const workIncome = buildings.includes('workshop') ? inmates.filter(canWork).length * 15 : 0;
         const income = prisoners * 65 + workIncome;
         const upkeep = guards * 45 + prisoners * 12 + (buildings.includes('showers') ? 20 : 0) + (buildings.includes('workshop') ? 35 : 0);
         return { income, upkeep, workIncome };
+      }
+
+      function canWork(character) {
+        return character.working && character.energy >= 35 && character.health >= 40 && character.hunger < 80;
+      }
+
+      function canGuard(character) {
+        return character.onDuty && character.energy >= 25 && character.health >= 30 && character.hunger < 90;
       }
 
       function renderSituation() {
@@ -739,7 +807,7 @@
         document.getElementById('situationNetCard').classList.toggle('negative', net < 0);
         document.getElementById('situationCash').textContent = '€' + cash.toLocaleString('it-IT');
         document.getElementById('situationPeople').textContent = prisoners + '/' + capacity();
-        document.getElementById('situationGuards').textContent = guards;
+        document.getElementById('situationGuards').textContent = `${staff.filter(canGuard).length} / ${guards}`;
         document.getElementById('situationReputation').textContent = reputation;
       }
 
@@ -844,19 +912,24 @@
         const grass = ['#688764', '#6d8b67', '#64815f', '#718e69'][(x * 3 + y * 5) % 4];
         const ground = type === 'yard' ? '#829967' : path ? '#879174' : grass;
         poly([[cx, cy - h], [cx + w, cy], [cx, cy + h], [cx - w, cy]], ground, '#3c5a40');
-        if ((x + y) % 3 === 0) {
-          ctx.beginPath();
-          ctx.moveTo(cx - w * 0.48, cy);
-          ctx.lineTo(cx, cy + h * 0.48);
-          ctx.strokeStyle = '#b7c18a20';
-          ctx.lineWidth = Math.max(1, scale * 0.8);
-          ctx.stroke();
+        if (path && type === 'empty') {
+          for (let offset = -0.3; offset <= 0.3; offset += 0.3) {
+            worldLine([x + offset, y - 0.38, 0.02], [x + offset, y + 0.38, 0.02], '#d4cda166', Math.max(0.6, scale * 0.7));
+          }
+          worldLine([x - 0.38, y, 0.02], [x + 0.38, y, 0.02], '#566b5266', Math.max(0.6, scale * 0.7));
+        } else if (type === 'empty' && (x * 7 + y * 3) % 3 !== 0) {
+          const dx = ((x * 13 + y * 7) % 5 - 2) * 0.06;
+          const dy = ((x * 5 + y * 11) % 5 - 2) * 0.06;
+          worldLine([x + dx, y + dy, 0.015], [x + dx - 0.05, y + dy - 0.04, 0.08], '#c3d39a', Math.max(0.7, scale));
+          worldLine([x + dx, y + dy, 0.015], [x + dx + 0.06, y + dy - 0.03, 0.07], '#405e3e', Math.max(0.7, scale));
         }
       }
 
       function drawBox(x0, y0, x1, y1, z0, z1, colors) {
-        worldPoly([[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]], colors.right);
-        worldPoly([[x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]], colors.front);
+        const faceX = cameraRotation === 1 || cameraRotation === 2 ? x0 : x1;
+        const faceY = cameraRotation >= 2 ? y0 : y1;
+        worldPoly([[faceX, y0, z0], [faceX, y1, z0], [faceX, y1, z1], [faceX, y0, z1]], colors.right);
+        worldPoly([[x0, faceY, z0], [x1, faceY, z0], [x1, faceY, z1], [x0, faceY, z1]], colors.front);
         worldPoly([[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], colors.top);
       }
 
@@ -882,6 +955,10 @@
         worldLine([x, y0, 0.03], [x, y1, 0.03], '#e7dcaa', 1.1 * scale);
         worldPoly([[x - 0.13, y - 0.12, 0.035], [x + 0.13, y - 0.12, 0.035],
           [x + 0.13, y + 0.12, 0.035], [x - 0.13, y + 0.12, 0.035]], '#839161', '#e7dcaa');
+        worldLine([x0 + 0.08, y - 0.23, 0.04], [x1 - 0.08, y - 0.23, 0.04], '#e7dcaa', 1.1 * scale);
+        worldLine([x0 + 0.08, y + 0.23, 0.04], [x1 - 0.08, y + 0.23, 0.04], '#e7dcaa', 1.1 * scale);
+        drawBox(x0 + 0.06, y1 - 0.09, x0 + 0.22, y1 - 0.04, 0.04, 0.12,
+          { right: '#554b38', front: '#795f43', top: '#c19b66' });
         for (let edge = 0; edge < 4; edge++) {
           const a = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]][edge];
           const b = [[x1, y0], [x1, y1], [x0, y1], [x0, y0]][edge];
@@ -925,16 +1002,29 @@
         ctx.fill();
         ctx.restore();
 
-        drawBox(x0, y0, x1, y1, 0.02, height, palette);
+        drawBox(x0 - 0.015, y0 - 0.015, x1 + 0.015, y1 + 0.015, 0.02, 0.12,
+          { right: '#4d564c', front: '#707768', top: '#858a75' });
+        drawBox(x0, y0, x1, y1, 0.12, height, palette);
         const roofColors = { right: palette.right, front: palette.front, top: palette.roof };
         drawBox(x0 - 0.045, y0 - 0.045, x1 + 0.045, y1 + 0.045, height - 0.07, roofZ, roofColors);
+        for (let offset = -0.22; offset <= 0.22; offset += 0.22) {
+          worldLine([x + offset, y0, roofZ + 0.005], [x + offset, y1, roofZ + 0.005], '#e6d3a855', Math.max(0.7, scale));
+        }
         const windowHeight = type === 'guard' ? 0.24 : 0.2;
-        drawXWindow(x1 + 0.003, y0 + radius * 0.8, height * 0.55, 0.16, windowHeight);
-        drawYWindow(x0 + radius * 0.8, y1 + 0.003, height * 0.55, 0.16, windowHeight);
-        worldPoly([[x - 0.1, y1 + 0.004, 0.025], [x + 0.1, y1 + 0.004, 0.025],
-          [x + 0.1, y1 + 0.004, 0.42], [x - 0.1, y1 + 0.004, 0.42]], '#49372c', '#d0b784');
+        const faceX = cameraRotation === 1 || cameraRotation === 2 ? x0 - 0.003 : x1 + 0.003;
+        const faceY = cameraRotation >= 2 ? y0 - 0.004 : y1 + 0.004;
+        drawXWindow(faceX, y0 + radius * 0.8, height * 0.55, 0.16, windowHeight);
+        drawYWindow(x0 + radius * 0.8, faceY, height * 0.55, 0.16, windowHeight);
+        worldPoly([[x - 0.1, faceY, 0.025], [x + 0.1, faceY, 0.025],
+          [x + 0.1, faceY, 0.42], [x - 0.1, faceY, 0.42]], '#49372c', '#d0b784');
+        worldLine([x + 0.055, faceY, 0.21], [x + 0.075, faceY, 0.21], '#e7ca84', Math.max(1, 1.4 * scale));
 
-        if (type === 'infirmary') {
+        if (type === 'cell') {
+          for (const offset of [-0.045, 0.045]) {
+            worldLine([faceX, y0 + radius * 0.8 + offset, height * 0.55 - 0.1],
+              [faceX, y0 + radius * 0.8 + offset, height * 0.55 + 0.1], '#d8d0ad', Math.max(0.7, scale));
+          }
+        } else if (type === 'infirmary') {
           const z = roofZ + 0.012;
           worldPoly([[x - 0.035, y - 0.17, z], [x + 0.035, y - 0.17, z],
             [x + 0.035, y + 0.17, z], [x - 0.035, y + 0.17, z]], '#d85d53', '#f0d7b4');
@@ -946,6 +1036,8 @@
         } else if (type === 'canteen') {
           drawBox(x - 0.13, y - 0.12, x + 0.13, y + 0.12, roofZ, roofZ + 0.11,
             { right: '#765f42', front: '#947a50', top: '#4d5b4b' });
+          worldLine([x - 0.09, y - 0.05, roofZ + 0.12], [x + 0.09, y - 0.05, roofZ + 0.12], '#b6c09a', Math.max(0.7, scale));
+          worldLine([x - 0.09, y + 0.05, roofZ + 0.12], [x + 0.09, y + 0.05, roofZ + 0.12], '#b6c09a', Math.max(0.7, scale));
         } else if (type === 'showers') {
           drawBox(x - 0.25, y - 0.22, x - 0.08, y - 0.05, roofZ, roofZ + 0.15,
             { right: '#54868a', front: '#78adb0', top: '#9acac3' });
@@ -1016,6 +1108,19 @@
         ctx.strokeStyle = '#f1d9b66b';
         ctx.lineWidth = Math.max(0.7, unit * 0.45);
         ctx.stroke();
+        ctx.strokeStyle = character.type === 'guard' ? '#d8e6d9' : '#f6d2a4';
+        ctx.lineWidth = Math.max(0.7, unit * 0.65);
+        ctx.beginPath();
+        if (character.type === 'guard') {
+          ctx.moveTo(cx - 2.7 * unit, cy - 3 * unit);
+          ctx.lineTo(cx + 2.7 * unit, cy - 3 * unit);
+        } else {
+          ctx.moveTo(cx - 2.9 * unit, cy - 6.5 * unit);
+          ctx.lineTo(cx + 2.8 * unit, cy - 6.5 * unit);
+          ctx.moveTo(cx - 3.1 * unit, cy - 4.5 * unit);
+          ctx.lineTo(cx + 3 * unit, cy - 4.5 * unit);
+        }
+        ctx.stroke();
         ctx.strokeStyle = '#583d32';
         ctx.lineWidth = Math.max(1, unit * 1.1);
         ctx.beginPath();
@@ -1042,6 +1147,15 @@
           ctx.fill();
           ctx.fillStyle = '#e5c775';
           ctx.fillRect(cx - 0.7 * unit, cy - 7 * unit, 1.4 * unit, 2 * unit);
+        }
+        if (character.hunger > 75 || character.health < 40 || character.energy < 25) {
+          ctx.fillStyle = '#e98170';
+          ctx.beginPath();
+          ctx.arc(cx + 5 * unit, cy - 15 * unit, 2 * unit, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (character.type === 'guard' && !character.onDuty) {
+          ctx.fillStyle = '#d5c992';
+          ctx.fillRect(cx + 3 * unit, cy - 17 * unit, 4 * unit, 2 * unit);
         }
         ctx.restore();
       }
@@ -1081,53 +1195,12 @@
         return options[Math.floor(Math.random() * options.length)];
       }
 
-      function chooseCharacterTarget(character) {
-        const priorities = [
-          { condition: character.health < 60 && cash >= 100, building: 'infirmary', activity: 'Assistenza medica' },
-          { condition: character.hunger > 55 && cash >= 35, building: 'canteen', activity: 'In mensa' },
-          { condition: character.hygiene < 45, building: 'showers', activity: 'Doccia' },
-          { condition: character.energy < 35, building: 'yard', activity: 'Pausa in cortile' },
-          { condition: character.working, building: 'workshop', activity: 'Manutenzione' },
-          { condition: character.type === 'guard', building: 'guard', activity: 'Pattuglia' }
-        ];
-        let destination = null;
-        for (const priority of priorities) {
-          if (!priority.condition) continue;
-          const building = findBuilding(priority.building);
-          if (!building) continue;
-          destination = targetNearBuilding(building);
-          if (!destination) continue;
-          character.activity = priority.activity;
-          break;
-        }
-        if (!destination) {
-          destination = randomWalkableTarget();
-          character.activity = character.type === 'guard' ? 'Pattuglia' : 'Passeggiata';
-        }
-        [character.targetX, character.targetY] = destination;
-      }
-
-      function completeActivity(character) {
-        let changed = false;
-        if (character.activity === 'In mensa' && character.hunger > 0 && cash >= 35) {
-          cash -= 35;
-          character.hunger = Math.max(0, character.hunger - 35);
-          character.mood = Math.min(100, character.mood + 2);
-          changed = true;
-        } else if (character.activity === 'Doccia' && character.hygiene < 100) {
-          character.hygiene = Math.min(100, character.hygiene + 35);
-          character.mood = Math.min(100, character.mood + 1);
-          changed = true;
-        } else if (character.activity === 'Pausa in cortile') {
-          character.energy = Math.min(100, character.energy + 20);
-          character.mood = Math.min(100, character.mood + 3);
-          changed = true;
-        } else if (character.activity === 'Assistenza medica' && character.health < 100 && cash >= 100) {
-          cash -= 100;
-          character.health = Math.min(100, character.health + 30);
-          changed = true;
-        }
-        return changed;
+      function setActivity(character, activity, buildingType) {
+        character.activity = activity;
+        const building = buildingType && findBuilding(buildingType);
+        [character.targetX, character.targetY] = building
+          ? (targetNearBuilding(building) || building)
+          : randomWalkableTarget();
       }
 
       function moveWalkers(delta) {
@@ -1137,11 +1210,8 @@
           const dy = character.targetY - character.y;
           const distance = Math.hypot(dx, dy);
           if (distance < 0.08) {
-            const changed = completeActivity(character);
-            chooseCharacterTarget(character);
-            if (changed) {
-              update();
-              save(false);
+            if (character.activity === 'Passeggiata' || character.activity === 'Pattuglia') {
+              [character.targetX, character.targetY] = randomWalkableTarget();
             }
             return;
           }
@@ -1359,15 +1429,21 @@
           return;
         }
         if (action === 'work') {
-          if (!grid.flat().includes('workshop')) {
+          if (!character.working && !grid.flat().includes('workshop')) {
             toast('Costruisci un’officina per assegnare turni di manutenzione');
             return;
           }
           character.working = !character.working;
           const message = character.working
-            ? `${character.name} ha iniziato un turno di manutenzione (+€15 al giorno).`
+            ? `${character.name} è assegnato alla manutenzione (fino a €15 al giorno).`
             : `${character.name} è stato rimosso dal turno di manutenzione.`;
           changeCharacter(character, { working: character.working }, message);
+          return;
+        }
+        if (action === 'shift') {
+          character.onDuty = !character.onDuty;
+          setActivity(character, character.onDuty ? 'Pattuglia' : 'Fuori turno', character.onDuty ? null : 'guard');
+          changeCharacter(character, { onDuty: character.onDuty }, `${character.name}: ${character.onDuty ? 'turno assegnato' : 'fuori turno'}.`);
           return;
         }
         if (action === 'meal') {
@@ -1417,6 +1493,21 @@
           cash -= 100;
           character.health = Math.min(100, character.health + 30);
           changeCharacter(character, { health: character.health }, `${character.name} ha ricevuto assistenza medica.`);
+          return;
+        }
+        if (action === 'rest') {
+          const building = character.type === 'guard' ? 'guard' : 'cell';
+          if (!findBuilding(building)) {
+            toast(character.type === 'guard' ? 'Costruisci un blocco guardie per il riposo' : 'Costruisci una cella per il riposo');
+            return;
+          }
+          if (character.energy >= 100) {
+            toast(`${character.name} è già riposato`);
+            return;
+          }
+          character.energy = Math.min(100, character.energy + 25);
+          setActivity(character, 'Riposo', building);
+          changeCharacter(character, { energy: character.energy }, `${character.name} si è riposato.`);
         }
       }
 
@@ -1458,7 +1549,7 @@
         const details = document.getElementById('characterDetails');
         const counts = document.getElementById('characterCounts');
         const group = activeCharacterTab === 'prisoner' ? inmates : staff;
-        counts.textContent = `${inmates.length} detenuti · ${staff.length} guardie`;
+        counts.textContent = `${inmates.length} detenuti · ${staff.filter(canGuard).length}/${staff.length} guardie disponibili`;
         roster.replaceChildren();
         details.replaceChildren();
 
@@ -1494,7 +1585,7 @@
         title.textContent = character.name;
         const subtitle = document.createElement('p');
         subtitle.className = 'character-subtitle';
-        subtitle.textContent = `${activeCharacterTab === 'prisoner' ? 'Detenuto' : 'Guardia'} · ${character.personality} · ${character.activity || 'Passeggiata'}`;
+        subtitle.textContent = `${activeCharacterTab === 'prisoner' ? 'Detenuto' : 'Guardia'} · ${character.personality} · Ultima attività: ${character.activity || 'Passeggiata'}`;
         details.append(title, subtitle);
         addMeter(details, 'Umore', character.mood);
         addMeter(details, 'Salute', character.health);
@@ -1505,10 +1596,12 @@
         note.className = 'character-note';
         if (activeCharacterTab === 'prisoner') {
           note.textContent = character.working
-            ? 'Turno attivo: contribuisce €15 alle entrate giornaliere. Fame, igiene ed energia influenzano il benessere.'
-            : 'I bisogni cambiano ogni giorno. Un colloquio migliora l’umore; officina e lavoro sbloccano entrate extra.';
+            ? `Manutenzione assegnata: ${canWork(character) && findBuilding('workshop') ? 'pronto (+€15 al giorno)' : 'sospesa per bisogni o officina assente'}. Il lavoro consuma energia.`
+            : 'Pasti, docce, riposo e cure sono automatici quando necessari e disponibili. L’officina permette di assegnare lavoro.';
         } else {
-          note.textContent = 'Il briefing migliora il morale. Tieni sotto controllo salute, fame, igiene ed energia.';
+          note.textContent = character.onDuty
+            ? `Turno assegnato: ${canGuard(character) ? 'disponibile per la sicurezza' : 'non disponibile per fame, salute o stanchezza'}.`
+            : 'Fuori turno: recupera energia ma non contribuisce alla sicurezza. Lo stipendio resta dovuto.';
         }
         details.appendChild(note);
         const actions = document.createElement('div');
@@ -1516,9 +1609,12 @@
         addCharacterAction(actions, activeCharacterTab === 'prisoner' ? 'Colloquio' : 'Briefing', 'talk', true);
         if (activeCharacterTab === 'prisoner') {
           addCharacterAction(actions, character.working ? 'Termina turno' : 'Assegna manutenzione', 'work');
+        } else {
+          addCharacterAction(actions, character.onDuty ? 'Metti fuori turno' : 'Assegna turno', 'shift');
         }
         addCharacterAction(actions, 'Offri pasto · €35', 'meal');
         addCharacterAction(actions, 'Fai una doccia', 'shower');
+        addCharacterAction(actions, 'Riposo', 'rest');
         addCharacterAction(actions, 'Assistenza medica · €100', 'medical');
         details.appendChild(actions);
       }
@@ -1600,6 +1696,11 @@
       document.getElementById('speed').addEventListener('click', openPauseMenu);
       document.getElementById('resumeGame').addEventListener('click', resumeGame);
       document.getElementById('pauseSave').addEventListener('click', () => save(true));
+      document.getElementById('audioToggle').addEventListener('click', toggleAmbientAudio);
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) stopAmbientAudio();
+      });
+      window.addEventListener('prison-app-background', stopAmbientAudio);
       document.getElementById('pausePeople').addEventListener('click', openCharacters);
       document.getElementById('restartGame').addEventListener('click', showRestartConfirmation);
       document.getElementById('cancelRestart').addEventListener('click', () => {
@@ -1635,20 +1736,59 @@
         tick -= 12;
         day++;
         const hasCanteen = grid.flat().includes('canteen');
-        const hasYard = grid.flat().includes('yard');
-        const hasShowers = grid.flat().includes('showers');
-        const hasInfirmary = grid.flat().includes('infirmary');
-        [...inmates, ...staff].forEach(character => {
-          character.hunger = Math.max(0, Math.min(100, character.hunger + 14 - (hasCanteen ? 24 : 0)));
-          character.hygiene = Math.max(0, Math.min(100, character.hygiene - 10 + (hasShowers ? 20 : 0)));
-          character.energy = Math.max(0, Math.min(100, character.energy - (character.working ? 14 : 7) + (hasYard ? 5 : 0)));
-          const moodChange = (hasYard ? 3 : 0) - (character.hunger > 65 ? 6 : 0) - (character.hygiene < 30 ? 4 : 0);
-          character.mood = Math.max(0, Math.min(100, character.mood + moodChange));
-          character.health = Math.max(0, Math.min(100, character.health + (hasInfirmary ? 2 : 0) - (character.hunger > 85 || character.hygiene < 15 ? 4 : 0)));
-        });
+        const hasYard = !!findBuilding('yard');
+        const hasShowers = !!findBuilding('showers');
+        const hasInfirmary = !!findBuilding('infirmary');
+        const hasWorkshop = !!findBuilding('workshop');
+        const people = [...inmates, ...staff];
+        const workers = new Set(hasWorkshop ? inmates.filter(canWork) : []);
+        const activeGuards = new Set(staff.filter(canGuard));
         const { income, upkeep, workIncome } = dailyEconomy();
         cash += income - upkeep;
-        msg(`Fine giornata: +€${income} entrate${workIncome ? ` (inclusi €${workIncome} dal lavoro)` : ''}, -€${upkeep} spese.`);
+        const activities = new Map();
+        let meals = 0;
+        let treatments = 0;
+        let missedMeals = 0;
+        people.forEach(character => {
+          character.hunger = Math.min(100, character.hunger + 14);
+          character.hygiene = Math.max(0, character.hygiene - 10);
+          const effort = workers.has(character) ? 18 : activeGuards.has(character) ? 14 : 0;
+          character.energy = Math.max(0, Math.min(100, character.energy + 6 - effort));
+          if (character.hunger >= 35 && hasCanteen) {
+            if (cash >= 35) {
+              cash -= 35;
+              character.hunger = Math.max(0, character.hunger - 40);
+              character.mood = Math.min(100, character.mood + 2);
+              meals++;
+              activities.set(character, ['In mensa', 'canteen']);
+            } else missedMeals++;
+          }
+        });
+        people.forEach(character => {
+          if (hasInfirmary && character.health < 60 && cash >= 100) {
+            cash -= 100;
+            character.health = Math.min(100, character.health + 30);
+            treatments++;
+            if (!activities.has(character)) activities.set(character, ['Assistenza medica', 'infirmary']);
+          }
+          if (hasShowers && character.hygiene < 55) {
+            character.hygiene = Math.min(100, character.hygiene + 40);
+            if (!activities.has(character)) activities.set(character, ['Doccia', 'showers']);
+          }
+          const restBuilding = character.type === 'guard' ? 'guard' : 'cell';
+          if (character.energy < 45 && findBuilding(restBuilding)) {
+            character.energy = Math.min(100, character.energy + 25);
+            if (!activities.has(character)) activities.set(character, ['Riposo', restBuilding]);
+          }
+          const moodChange = (hasYard ? 3 : 0) - (character.hunger > 65 ? 6 : 0) - (character.hygiene < 30 ? 4 : 0) - (character.energy < 25 ? 3 : 0);
+          character.mood = Math.max(0, Math.min(100, character.mood + moodChange));
+          character.health = Math.max(0, Math.min(100, character.health - (character.hunger > 85 || character.hygiene < 15 ? 4 : 0)));
+          const fallback = workers.has(character) ? ['Manutenzione', 'workshop']
+            : character.type === 'guard' ? [activeGuards.has(character) ? 'Pattuglia' : 'Fuori turno', null]
+            : ['Passeggiata', null];
+          setActivity(character, ...(activities.get(character) || fallback));
+        });
+        msg(`Fine giornata: +€${income}${workIncome ? ` (lavoro €${workIncome})` : ''}, -€${upkeep} spese; pasti ${meals} (€${meals * 35}), cure ${treatments} (€${treatments * 100}).${missedMeals ? ` Pasti non serviti per fondi insufficienti: ${missedMeals}.` : ''}`);
         const averageMood = inmates.length ? inmates.reduce((sum, character) => sum + character.mood, 0) / inmates.length : 70;
         const averageHunger = inmates.length ? inmates.reduce((sum, character) => sum + character.hunger, 0) / inmates.length : 0;
         const previousReputation = reputation;
@@ -1656,7 +1796,7 @@
         if (previousReputation < unlockAt.showers && reputation >= unlockAt.showers) msg('Nuovo edificio sbloccato: Docce!');
         if (previousReputation < unlockAt.workshop && reputation >= unlockAt.workshop) msg('Nuovo edificio sbloccato: Officina!');
         const lowMorale = inmates.filter(character => character.mood < 35 || character.hunger > 75 || character.hygiene < 20).length;
-        if (prisoners > guards * 5 && Math.random() < Math.min(.6, .22 + lowMorale * .04)) {
+        if (prisoners > activeGuards.size * 5 && Math.random() < Math.min(.6, .22 + lowMorale * .04)) {
           msg('Tensione alta: servono più guardie e maggiore attenzione al benessere!');
           cash = Math.max(0, cash - 250);
         }
