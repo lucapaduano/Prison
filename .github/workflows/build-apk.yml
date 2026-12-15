@@ -1,9 +1,19 @@
 name: Build Android APK
+
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - 'prison_manager_android/**'
+      - '.github/workflows/build-apk.yml'
   push:
+    paths:
+      - 'prison_manager_android/**'
+      - '.github/workflows/build-apk.yml'
+
 permissions:
   contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -17,8 +27,8 @@ jobs:
         with:
           gradle-version: '8.7'
       - name: Build debug APK
-        run: gradle assembleDebug
+        run: gradle -p prison_manager_android assembleDebug
       - uses: actions/upload-artifact@v4
         with:
           name: PrisonManager-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: prison_manager_android/app/build/outputs/apk/debug/app-debug.apk
