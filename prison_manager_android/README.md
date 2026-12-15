@@ -2,6 +2,8 @@
 
 Gioco gestionale offline in italiano, con visuale isometrica 2D. Include detenuti e guardie visibili che si muovono, un menu di pausa, bisogni individuali, dialoghi, assistenza medica e turni di lavoro. Costruisci celle, mensa, cortile e infermeria; aumenta la fama per sbloccare docce e officina. I progressi e i personaggi vengono salvati localmente.
 
+Per consentire gli aggiornamenti degli APK prodotti da GitHub Actions, genera un keystore di test con alias `prisonmanager-test` usando `keytool -genkeypair -keystore prisonmanager-test.keystore -alias prisonmanager-test -keyalg RSA -keysize 2048 -validity 10000`, poi codificalo in Base64 (`base64 -w 0 prisonmanager-test.keystore` su Linux). Aggiungi il risultato e la password scelta come secrets `ANDROID_SIGNING_KEY_BASE64` e `ANDROID_SIGNING_KEY_PASSWORD` in **Settings → Secrets and variables → Actions**. La password deve essere la stessa per keystore e chiave; non aggiungere il keystore al repository. Senza entrambi i secrets la build usa la firma debug temporanea del runner e Android richiederà di disinstallare la vecchia app prima di installare un nuovo APK.
+
 ## Creazione dell'APK
 
 Il progetto include una GitHub Action che compila automaticamente l'APK di debug su un runner Android-ready.
