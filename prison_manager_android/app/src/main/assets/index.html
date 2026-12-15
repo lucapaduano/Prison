@@ -59,6 +59,35 @@
       content: "";
       pointer-events: none;
     }
+    .view-controls {
+      position: absolute;
+      z-index: 2;
+      top: 10px;
+      left: 10px;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      padding: 5px;
+      border: 1px solid #ffffff24;
+      border-radius: 10px;
+      background: #101b16d9;
+      box-shadow: 0 4px 14px #0004;
+    }
+    .view-controls button {
+      min-width: 34px;
+      min-height: 32px;
+      padding: 5px 8px;
+      border: 1px solid #526b5a;
+      border-radius: 7px;
+      background: #30483b;
+      color: var(--text);
+      font: inherit;
+      font-weight: 750;
+      touch-action: manipulation;
+    }
+    .view-controls button:disabled { opacity: .45; }
+    .view-controls button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+    .zoom-level { min-width: 42px; color: var(--gold); font-size: 11px; text-align: center; }
     canvas { display: block; width: 100%; height: 100%; }
     .side {
       display: flex;
@@ -312,6 +341,12 @@
     <main class="main">
       <div class="world">
         <canvas id="game"></canvas>
+        <div class="view-controls" role="group" aria-label="Controlli della visuale">
+          <button id="rotateView" type="button" aria-label="Ruota la visuale">↻ Vista 1</button>
+          <button id="zoomOut" type="button" aria-label="Riduci zoom">−</button>
+          <span class="zoom-level" id="zoomLevel" aria-live="polite">100%</span>
+          <button id="zoomIn" type="button" aria-label="Aumenta zoom">+</button>
+        </div>
         <div class="toast" id="toast" role="status"></div>
       </div>
       <aside class="side">
@@ -337,7 +372,7 @@
     <footer class="bottom">
       <span id="status">Selezionato: Cella</span>
       <button class="action" id="save">SALVA</button>
-      <span>Prison Manager · v0.3</span>
+      <span>Prison Manager · v0.4</span>
     </footer>
   </div>
 
@@ -415,6 +450,10 @@
       let scale = 1;
       let ox = 0;
       let oy = 0;
+      let zoom = 1;
+      let cameraRotation = 0;
+      let hoverTile = null;
+      let animationFrame = 0;
 
       function makeCharacter(type) {
         const index = nextCharacterId++;
@@ -432,6 +471,7 @@
           hygiene: 70 + Math.floor(Math.random() * 31),
           energy: 75 + Math.floor(Math.random() * 26),
           working: false,
+          activity: 'Passeggiata',
           x, y,
           targetX: Math.random() * (N - 1),
           targetY: Math.random() * (N - 1)
@@ -447,6 +487,7 @@
         if (!Number.isFinite(character.hygiene)) character.hygiene = 85;
         if (!Number.isFinite(character.energy)) character.energy = 85;
         if (typeof character.working !== 'boolean') character.working = false;
+        if (typeof character.activity !== 'string') character.activity = 'Passeggiata';
         if (!Number.isFinite(character.x)) character.x = Math.random() * (N - 1);
         if (!Number.isFinite(character.y)) character.y = Math.random() * (N - 1);
         if (!Number.isFinite(character.targetX)) character.targetX = Math.random() * (N - 1);
@@ -520,21 +561,57 @@
 
       function dims() {
         const rect = canvas.getBoundingClientRect();
-        const ratio = devicePixelRatio || 1;
+        const ratio = Math.min(devicePixelRatio || 1, 2);
         canvas.width = Math.round(rect.width * ratio);
         canvas.height = Math.round(rect.height * ratio);
         ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-        scale = Math.min(rect.width / (N * 62), rect.height / (N * 36)) * 0.9;
+        scale = Math.min(rect.width / (N * 62), rect.height / (N * 36)) * 0.9 * zoom;
         ox = rect.width / 2;
         oy = rect.height * 0.19;
+        updateViewControls();
       }
 
       function pos(x, y) {
-        return [ox + (x - y) * 31 * scale, oy + (x + y) * 17 * scale];
+        return project(x, y);
       }
 
       function project(x, y, z = 0) {
-        return [ox + (x - y) * 31 * scale, oy + (x + y) * 17 * scale - z * 16 * scale];
+        const [worldX, worldY] = cameraPoint(x, y);
+        return [ox + (worldX - worldY) * 31 * scale, oy + (worldX + worldY) * 17 * scale - z * 16 * scale];
+      }
+
+      function cameraPoint(x, y) {
+        const center = (N - 1) / 2;
+        const dx = x - center;
+        const dy = y - center;
+        if (cameraRotation === 1) return [center + dy, center - dx];
+        if (cameraRotation === 2) return [center - dx, center - dy];
+        if (cameraRotation === 3) return [center - dy, center + dx];
+        return [x, y];
+      }
+
+      function cameraDepth(x, y) {
+        const [worldX, worldY] = cameraPoint(x, y);
+        return worldX + worldY;
+      }
+
+      function updateViewControls() {
+        document.getElementById('rotateView').textContent = `↻ Vista ${cameraRotation + 1}`;
+        document.getElementById('zoomLevel').textContent = `${Math.round(zoom * 100)}%`;
+        document.getElementById('zoomOut').disabled = zoom <= 0.75;
+        document.getElementById('zoomIn').disabled = zoom >= 1.3;
+      }
+
+      function changeZoom(amount) {
+        zoom = Math.max(0.75, Math.min(1.3, Math.round((zoom + amount) * 100) / 100));
+        dims();
+        render();
+      }
+
+      function rotateCamera() {
+        cameraRotation = (cameraRotation + 1) % 4;
+        dims();
+        render();
       }
 
       function poly(points, fill, stroke = '#1c3025') {
@@ -771,21 +848,112 @@
         ctx.restore();
       }
 
+      function findBuilding(type) {
+        for (let y = 0; y < N; y++) {
+          for (let x = 0; x < N; x++) {
+            if (grid[y][x] === type) return [x, y];
+          }
+        }
+        return null;
+      }
+
+      function randomWalkableTarget() {
+        const options = [];
+        for (let y = 0; y < N; y++) {
+          for (let x = 0; x < N; x++) {
+            if (grid[y][x] === 'empty') options.push([x, y]);
+          }
+        }
+        const [x, y] = options.length
+          ? options[Math.floor(Math.random() * options.length)]
+          : [Math.random() * (N - 1), Math.random() * (N - 1)];
+        return [Math.max(0, Math.min(N - 1, x + (Math.random() - 0.5) * 0.5)),
+          Math.max(0, Math.min(N - 1, y + (Math.random() - 0.5) * 0.5))];
+      }
+
+      function targetNearBuilding(building) {
+        const [x, y] = building;
+        const options = [[x - 0.65, y], [x + 0.65, y], [x, y - 0.65], [x, y + 0.65]]
+          .filter(([targetX, targetY]) => {
+            if (targetX < 0 || targetY < 0 || targetX >= N || targetY >= N) return false;
+            const row = grid[Math.round(targetY)];
+            return row && row[Math.round(targetX)] === 'empty';
+          });
+        if (!options.length) return null;
+        return options[Math.floor(Math.random() * options.length)];
+      }
+
+      function chooseCharacterTarget(character) {
+        const priorities = [
+          { condition: character.health < 60 && cash >= 100, building: 'infirmary', activity: 'Assistenza medica' },
+          { condition: character.hunger > 55 && cash >= 35, building: 'canteen', activity: 'In mensa' },
+          { condition: character.hygiene < 45, building: 'showers', activity: 'Doccia' },
+          { condition: character.energy < 35, building: 'yard', activity: 'Pausa in cortile' },
+          { condition: character.working, building: 'workshop', activity: 'Manutenzione' },
+          { condition: character.type === 'guard', building: 'guard', activity: 'Pattuglia' }
+        ];
+        let destination = null;
+        for (const priority of priorities) {
+          if (!priority.condition) continue;
+          const building = findBuilding(priority.building);
+          if (!building) continue;
+          destination = targetNearBuilding(building);
+          if (!destination) continue;
+          character.activity = priority.activity;
+          break;
+        }
+        if (!destination) {
+          destination = randomWalkableTarget();
+          character.activity = character.type === 'guard' ? 'Pattuglia' : 'Passeggiata';
+        }
+        [character.targetX, character.targetY] = destination;
+      }
+
+      function completeActivity(character) {
+        let changed = false;
+        if (character.activity === 'In mensa' && character.hunger > 0 && cash >= 35) {
+          cash -= 35;
+          character.hunger = Math.max(0, character.hunger - 35);
+          character.mood = Math.min(100, character.mood + 2);
+          changed = true;
+        } else if (character.activity === 'Doccia' && character.hygiene < 100) {
+          character.hygiene = Math.min(100, character.hygiene + 35);
+          character.mood = Math.min(100, character.mood + 1);
+          changed = true;
+        } else if (character.activity === 'Pausa in cortile') {
+          character.energy = Math.min(100, character.energy + 20);
+          character.mood = Math.min(100, character.mood + 3);
+          changed = true;
+        } else if (character.activity === 'Assistenza medica' && character.health < 100 && cash >= 100) {
+          cash -= 100;
+          character.health = Math.min(100, character.health + 30);
+          changed = true;
+        }
+        return changed;
+      }
+
       function moveWalkers(delta) {
+        let moved = false;
         [...inmates, ...staff].forEach(character => {
           const dx = character.targetX - character.x;
           const dy = character.targetY - character.y;
           const distance = Math.hypot(dx, dy);
           if (distance < 0.08) {
-            character.targetX = Math.random() * (N - 1);
-            character.targetY = Math.random() * (N - 1);
+            const changed = completeActivity(character);
+            chooseCharacterTarget(character);
+            if (changed) {
+              update();
+              save(false);
+            }
             return;
           }
           const speed = character.type === 'guard' ? 0.42 : 0.32;
           const step = Math.min(distance, speed * delta);
           character.x += dx / distance * step;
           character.y += dy / distance * step;
+          moved = true;
         });
+        return moved;
       }
 
       function render() {
@@ -794,15 +962,21 @@
         for (let y = 0; y < N; y++) {
           for (let x = 0; x < N; x++) drawTile(x, y, grid[y][x]);
         }
+        if (hoverTile) {
+          const [cx, cy] = pos(hoverTile[0], hoverTile[1]);
+          const w = 31 * scale;
+          const h = 17 * scale;
+          poly([[cx, cy - h], [cx + w, cy], [cx, cy + h], [cx - w, cy]], '#e6bd6728', '#e6bd67');
+        }
         drawPerimeter();
         const objects = [];
         for (let y = 0; y < N; y++) {
           for (let x = 0; x < N; x++) {
-            if (grid[y][x] !== 'empty') objects.push({ depth: x + y, x, y, type: 'building' });
+            if (grid[y][x] !== 'empty') objects.push({ depth: cameraDepth(x, y), x, y, type: 'building' });
           }
         }
         [...inmates, ...staff].forEach(character => objects.push({
-          depth: character.x + character.y,
+          depth: cameraDepth(character.x, character.y),
           type: 'walker',
           character
         }));
@@ -891,18 +1065,23 @@
         document.getElementById('pauseMenu').hidden = true;
         document.getElementById('characterMenu').hidden = false;
         paused = true;
+        stopAnimation();
         changeTab(inmates.length ? 'prisoner' : 'guard');
         update();
       }
 
       function closeCharacters() {
         document.getElementById('characterMenu').hidden = true;
-        if (document.getElementById('pauseMenu').hidden) paused = false;
+        if (document.getElementById('pauseMenu').hidden) {
+          paused = false;
+          startAnimation();
+        }
         update();
       }
 
       function openPauseMenu() {
         paused = true;
+        stopAnimation();
         document.getElementById('pauseMenu').hidden = false;
         update();
       }
@@ -913,6 +1092,7 @@
         document.getElementById('characterMenu').hidden = true;
         paused = false;
         update();
+        startAnimation();
       }
 
       function restartGame() {
@@ -942,6 +1122,7 @@
         render();
         save(false);
         toast('Nuova partita iniziata');
+        startAnimation();
       }
 
       function showRestartConfirmation() {
@@ -1083,9 +1264,7 @@
           const name = document.createElement('strong');
           name.textContent = character.name;
           const status = document.createElement('span');
-          status.textContent = activeCharacterTab === 'prisoner' && character.working
-            ? `Manutenzione · umore ${character.mood}`
-            : `Umore ${character.mood} · salute ${character.health} · fame ${character.hunger}`;
+          status.textContent = `${character.activity || 'Passeggiata'} · umore ${character.mood} · salute ${character.health}`;
           card.append(name, status);
           card.addEventListener('click', () => {
             selectedCharacterId = character.id;
@@ -1100,7 +1279,7 @@
         title.textContent = character.name;
         const subtitle = document.createElement('p');
         subtitle.className = 'character-subtitle';
-        subtitle.textContent = `${activeCharacterTab === 'prisoner' ? 'Detenuto' : 'Guardia'} · ${character.personality}`;
+        subtitle.textContent = `${activeCharacterTab === 'prisoner' ? 'Detenuto' : 'Guardia'} · ${character.personality} · ${character.activity || 'Passeggiata'}`;
         details.append(title, subtitle);
         addMeter(details, 'Umore', character.mood);
         addMeter(details, 'Salute', character.health);
@@ -1129,6 +1308,21 @@
         details.appendChild(actions);
       }
 
+      canvas.addEventListener('pointermove', event => {
+        const rect = canvas.getBoundingClientRect();
+        const point = hit(event.clientX - rect.left, event.clientY - rect.top);
+        if (point && hoverTile && point[0] === hoverTile[0] && point[1] === hoverTile[1]) return;
+        if (!point && !hoverTile) return;
+        hoverTile = point;
+        canvas.style.cursor = point ? 'pointer' : 'default';
+        render();
+      });
+      canvas.addEventListener('pointerleave', () => {
+        if (!hoverTile) return;
+        hoverTile = null;
+        canvas.style.cursor = 'default';
+        render();
+      });
       canvas.addEventListener('pointerdown', event => {
         const rect = canvas.getBoundingClientRect();
         const point = hit(event.clientX - rect.left, event.clientY - rect.top);
@@ -1192,17 +1386,26 @@
         document.getElementById('restartConfirm').hidden = true;
       });
       document.getElementById('confirmRestart').addEventListener('click', restartGame);
+      document.getElementById('rotateView').addEventListener('click', rotateCamera);
+      document.getElementById('zoomOut').addEventListener('click', () => changeZoom(-0.1));
+      document.getElementById('zoomIn').addEventListener('click', () => changeZoom(0.1));
       document.getElementById('save').addEventListener('click', () => save(true));
 
       load();
       renderFeed();
       document.addEventListener('keydown', event => {
-        if (event.key !== 'Escape') return;
-        if (!document.getElementById('pauseMenu').hidden || !document.getElementById('characterMenu').hidden) {
-          resumeGame();
-        } else {
-          openPauseMenu();
+        if (event.key === 'Escape') {
+          if (!document.getElementById('pauseMenu').hidden || !document.getElementById('characterMenu').hidden) {
+            resumeGame();
+          } else {
+            openPauseMenu();
+          }
+          return;
         }
+        if (paused) return;
+        if (event.key.toLowerCase() === 'r') rotateCamera();
+        else if (event.key === '+' || event.key === '=') changeZoom(0.1);
+        else if (event.key === '-' || event.key === '_') changeZoom(-0.1);
       });
       setInterval(() => {
         if (paused) return;
@@ -1252,14 +1455,30 @@
       update();
       render();
       let lastFrame = performance.now();
+      let lastRender = 0;
       function animate(now) {
+        animationFrame = 0;
         const delta = Math.min(0.05, (now - lastFrame) / 1000);
         lastFrame = now;
-        if (!paused) moveWalkers(delta);
-        render();
-        requestAnimationFrame(animate);
+        if (paused) return;
+        const moved = moveWalkers(delta);
+        if (moved && now - lastRender >= 1000 / 30) {
+          render();
+          lastRender = now;
+        }
+        animationFrame = requestAnimationFrame(animate);
       }
-      requestAnimationFrame(animate);
+      function stopAnimation() {
+        if (!animationFrame) return;
+        cancelAnimationFrame(animationFrame);
+        animationFrame = 0;
+      }
+      function startAnimation() {
+        if (paused || animationFrame) return;
+        lastFrame = performance.now();
+        animationFrame = requestAnimationFrame(animate);
+      }
+      startAnimation();
     })();
   </script>
 </body>
