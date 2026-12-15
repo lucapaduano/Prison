@@ -1,21 +1,1705 @@
 <!doctype html>
-<html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><meta name="theme-color" content="#17251f"><title>Prison Manager</title>
-<style>
-:root{--bg:#17251f;--panel:#24372e;--panel2:#30483b;--gold:#e6bd67;--text:#f4f0e5;--muted:#b9c5bb;--red:#d66b61;--green:#78bd83}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px system-ui,Arial;overflow:hidden;touch-action:manipulation}.app{height:100dvh;display:flex;flex-direction:column}.top{display:flex;align-items:center;justify-content:space-between;padding:8px 12px;background:#101b16;border-bottom:1px solid #3c5748;gap:8px}.brand{font-weight:900;letter-spacing:1px;color:var(--gold);font-size:17px}.stats{display:flex;gap:12px;flex-wrap:wrap;justify-content:flex-end;font-size:12px}.stat b{color:var(--gold)}.main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 205px}.world{position:relative;overflow:hidden;background:radial-gradient(ellipse at center,#405b49,#20352a 70%)}canvas{width:100%;height:100%;display:block}.side{background:var(--panel);border-left:1px solid #496452;padding:10px;display:flex;flex-direction:column;gap:8px;overflow:auto}.section{font-size:11px;color:var(--gold);font-weight:800;letter-spacing:1px;text-transform:uppercase;margin-top:3px}.btn{border:1px solid #526b5a;background:var(--panel2);color:var(--text);border-radius:8px;padding:10px 8px;text-align:left;font-weight:650;font-size:12px}.btn.active{border-color:var(--gold);background:#5b5033}.btn:disabled{opacity:.35}.hint{font-size:11px;color:var(--muted);line-height:1.4}.log{background:#192920;border-radius:8px;padding:8px;font-size:11px;line-height:1.5;color:#d4dfd5;min-height:65px}.bottom{display:flex;align-items:center;justify-content:space-between;padding:7px 10px;background:#101b16;border-top:1px solid #3c5748;font-size:11px;color:var(--muted)}.action{border:0;border-radius:7px;background:var(--gold);color:#1d241d;padding:8px 12px;font-weight:800}.toast{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);background:#101b16;border:1px solid #78917e;border-radius:9px;padding:9px 13px;opacity:0;pointer-events:none;transition:.2s}.toast.show{opacity:1}.mobilebar{display:none}
-@media(max-width:650px){.main{grid-template-columns:minmax(0,1fr) 145px}.side{padding:7px;gap:6px}.btn{padding:8px 5px;font-size:11px}.stats{gap:6px;font-size:10px}.brand{font-size:14px}.top{padding:7px}.hint{font-size:10px}.log{font-size:10px}.section{font-size:10px}}
-</style></head><body><div class="app"><header class="top"><div class="brand">PRISON MANAGER</div><div class="stats"><span class="stat">💰 <b id="cash">€ 12.000</b></span><span class="stat">👤 <b id="people">0/8</b></span><span class="stat">🛡️ <b id="guards">2</b></span><span class="stat">📅 <b id="day">Giorno 1</b></span></div></header><main class="main"><div class="world"><canvas id="game"></canvas><div class="toast" id="toast"></div></div><aside class="side"><div class="section">Costruisci</div><button class="btn active" data-build="cell">▦ Cella <small>€ 1.200</small></button><button class="btn" data-build="canteen">♨ Mensa <small>€ 2.000</small></button><button class="btn" data-build="yard">☀ Cortile <small>€ 1.500</small></button><button class="btn" data-build="infirmary">✚ Infermeria <small>€ 2.500</small></button><button class="btn" data-build="guard">♜ Guardia <small>€ 1.000</small></button><div class="section">Gestione</div><button class="btn" id="hire">＋ Assumi guardia <small>€ 800</small></button><button class="btn" id="intake">＋ Accetta detenuti <small>+4 / € 600</small></button><button class="btn" id="speed">Ⅱ Pausa</button><div class="section">Situazione</div><div class="log" id="log">Carcere appena fondato. Costruisci le prime celle.</div><div class="hint">Tocca una casella libera per costruire. Ogni edificio ha una funzione: le celle aumentano la capienza, la mensa e il cortile migliorano il benessere.</div></aside></main><footer class="bottom"><span id="status">Selezionato: Cella</span><button class="action" id="save">SALVA</button><span>Prison Manager · v0.1</span></footer></div>
-<script>
-(()=>{'use strict';const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');const N=9;let grid=Array.from({length:N},()=>Array(N).fill('empty'));let cash=12000,prisoners=0,guards=2,day=1,selected='cell',paused=false,tick=0,feed=['Carcere appena fondato. Costruisci le prime celle.'];const costs={cell:1200,canteen:2000,yard:1500,infirmary:2500,guard:1000};const labels={cell:'Cella',canteen:'Mensa',yard:'Cortile',infirmary:'Infermeria',guard:'Blocco guardie'};let scale=1,ox=0,oy=0;
-function msg(s){feed.unshift(s);feed=feed.slice(0,4);document.getElementById('log').innerHTML=feed.join('<br>');toast(s)}function toast(s){let t=document.getElementById('toast');t.textContent=s;t.classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>t.classList.remove('show'),1500)}function capacity(){return grid.flat().filter(x=>x==='cell').length*2}function update(){document.getElementById('cash').textContent='€ '+cash.toLocaleString('it-IT');document.getElementById('people').textContent=prisoners+'/'+capacity();document.getElementById('guards').textContent=guards;document.getElementById('day').textContent='Giorno '+day;document.getElementById('status').textContent='Selezionato: '+labels[selected];document.getElementById('speed').textContent=paused?'▶ Riprendi':'Ⅱ Pausa';document.getElementById('intake').disabled=capacity()-prisoners<4||cash<600;document.getElementById('hire').disabled=cash<800}
-function dims(){let r=canvas.getBoundingClientRect(),d=devicePixelRatio||1;canvas.width=Math.round(r.width*d);canvas.height=Math.round(r.height*d);ctx.setTransform(d,0,0,d,0,0);let w=r.width,h=r.height;scale=Math.min(w/(N*62),h/(N*34))*0.9;ox=w/2;oy=h*.18}
-function pos(x,y){return [ox+(x-y)*31*scale,oy+(x+y)*17*scale]}
-function poly(points,fill,stroke='#1c3025'){ctx.beginPath();points.forEach((p,i)=>i?ctx.lineTo(...p):ctx.moveTo(...p));ctx.closePath();ctx.fillStyle=fill;ctx.fill();ctx.strokeStyle=stroke;ctx.lineWidth=1;ctx.stroke()}
-function drawTile(x,y,type){let [cx,cy]=pos(x,y),w=31*scale,h=17*scale;poly([[cx,cy-h],[cx+w,cy],[cx,cy+h],[cx-w,cy]],'#6b8c68','#34543d');if(type==='empty')return;let colors={cell:'#b98c67',canteen:'#c8ad63',yard:'#78a96c',infirmary:'#a7b9b1',guard:'#7e94a9'};let c=colors[type];poly([[cx,cy-h-12*scale],[cx+w,cy-12*scale],[cx,cy+h-12*scale],[cx-w,cy-12*scale]],c,'#273b31');poly([[cx-w,cy-12*scale],[cx,cy+h-12*scale],[cx,cy+h+2*scale],[cx-w,cy+2*scale]],'#5b6656');poly([[cx+w,cy-12*scale],[cx,cy+h-12*scale],[cx,cy+h+2*scale],[cx+w,cy+2*scale]],'#47594c');ctx.fillStyle='#25382e';ctx.font=`${Math.max(9,12*scale)}px sans-serif`;ctx.textAlign='center';ctx.fillText(({cell:'▦',canteen:'♨',yard:'☀',infirmary:'✚',guard:'♜'})[type],cx,cy+4*scale)}
-function render(){let r=canvas.getBoundingClientRect();ctx.clearRect(0,0,r.width,r.height);for(let y=0;y<N;y++)for(let x=0;x<N;x++)drawTile(x,y,grid[y][x]);let [cx,cy]=pos(4,4);ctx.fillStyle='#e7d5a5';ctx.font='bold 11px sans-serif';ctx.textAlign='center';ctx.fillText('PRISON',cx,cy+N*4*scale+42)}
-function hit(px,py){let best=null,dist=1e9;for(let y=0;y<N;y++)for(let x=0;x<N;x++){let [cx,cy]=pos(x,y),d=Math.abs(px-cx)/(31*scale)+Math.abs(py-cy)/(17*scale);if(d<dist){dist=d;best=[x,y]}}return dist<1.1?best:null}
-canvas.addEventListener('pointerdown',e=>{let r=canvas.getBoundingClientRect(),p=hit(e.clientX-r.left,e.clientY-r.top);if(!p)return;let [x,y]=p;if(grid[y][x]!=='empty'){toast('Casella già occupata');return}if(cash<costs[selected]){toast('Fondi insufficienti');return}cash-=costs[selected];grid[y][x]=selected;if(selected==='cell')msg('Nuova cella costruita: +2 posti.');else msg(labels[selected]+' costruita.');update();render();save(false)});
-document.querySelectorAll('[data-build]').forEach(b=>b.onclick=()=>{selected=b.dataset.build;document.querySelectorAll('[data-build]').forEach(x=>x.classList.toggle('active',x===b));update()});document.getElementById('hire').onclick=()=>{if(cash<800)return;cash-=800;guards++;msg('Hai assunto una guardia.');update();save(false)};document.getElementById('intake').onclick=()=>{if(capacity()-prisoners<4||cash<600)return;cash-=600;prisoners+=4;msg('Sono arrivati 4 nuovi detenuti.');update();save(false)};document.getElementById('speed').onclick=()=>{paused=!paused;update()};document.getElementById('save').onclick=()=>save(true);
-function save(show){let data={grid,cash,prisoners,guards,day,feed};try{localStorage.setItem('prisonManagerSave',JSON.stringify(data));if(show)toast('Partita salvata sul dispositivo')}catch(e){if(show)toast('Errore salvataggio')}}function load(){try{let d=JSON.parse(localStorage.getItem('prisonManagerSave'));if(d){grid=d.grid;cash=d.cash;prisoners=d.prisoners;guards=d.guards;day=d.day;feed=d.feed||feed}}catch(e){}}
-setInterval(()=>{if(paused)return;tick++;if(tick%12===0){day++;let income=prisoners*35,upkeep=guards*45+prisoners*12;cash+=income-upkeep;msg('Fine giornata: +€'+income+' entrate, -€'+upkeep+' spese.');if(prisoners>guards*5&&Math.random()<.22){msg('Tensione alta: servono più guardie!');cash=Math.max(0,cash-250)}if(prisoners>0&&grid.flat().some(x=>x==='canteen')===false){msg('Attenzione: manca una mensa. Il benessere sta calando.')}update();save(false)}},1000);
-window.addEventListener('resize',()=>{dims();render()});load();dims();update();render();})();
-</script></body></html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+  <meta name="theme-color" content="#17251f">
+  <link rel="icon" href="data:,">
+  <title>Prison Manager</title>
+  <style>
+    :root {
+      --bg: #17251f;
+      --panel: #24372e;
+      --panel2: #30483b;
+      --gold: #e6bd67;
+      --text: #f4f0e5;
+      --muted: #b9c5bb;
+      --red: #d66b61;
+      --green: #78bd83;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font: 14px system-ui, Arial, sans-serif;
+      overflow: hidden;
+      touch-action: manipulation;
+    }
+    button { font: inherit; }
+    .app { height: 100dvh; display: flex; flex-direction: column; }
+    .top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 12px;
+      background: #101b16;
+      border-bottom: 1px solid #3c5748;
+    }
+    .brand { color: var(--gold); font-size: 17px; font-weight: 900; letter-spacing: 1px; }
+    .stats { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px; font-size: 12px; }
+    .stat b { color: var(--gold); }
+    .main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 205px; }
+    .world {
+      position: relative;
+      isolation: isolate;
+      overflow: hidden;
+      background:
+        radial-gradient(ellipse at 48% 42%, #526d52 0, #354f3e 48%, #1b3026 100%);
+    }
+    .world::after {
+      position: absolute;
+      z-index: 1;
+      inset: 0;
+      border: 1px solid #ffffff0a;
+      background: linear-gradient(180deg, #15251a08, #0b171b30);
+      box-shadow: inset 0 0 80px #0b171b35;
+      content: "";
+      pointer-events: none;
+    }
+    .view-controls {
+      position: absolute;
+      z-index: 2;
+      top: 10px;
+      left: 10px;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      padding: 5px;
+      border: 1px solid #ffffff24;
+      border-radius: 10px;
+      background: #101b16d9;
+      box-shadow: 0 4px 14px #0004;
+    }
+    .view-controls button {
+      min-width: 34px;
+      min-height: 32px;
+      padding: 5px 8px;
+      border: 1px solid #526b5a;
+      border-radius: 7px;
+      background: #30483b;
+      color: var(--text);
+      font: inherit;
+      font-weight: 750;
+      touch-action: manipulation;
+    }
+    .view-controls button:disabled { opacity: .45; }
+    .view-controls button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+    .zoom-level { min-width: 42px; color: var(--gold); font-size: 11px; text-align: center; }
+    .speed-controls {
+      position: absolute;
+      z-index: 2;
+      top: 10px;
+      right: 10px;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      padding: 5px;
+      border: 1px solid #ffffff24;
+      border-radius: 10px;
+      background: #101b16d9;
+      box-shadow: 0 4px 14px #0004;
+    }
+    .speed-controls button {
+      min-width: 34px;
+      min-height: 32px;
+      padding: 5px 8px;
+      border: 1px solid #526b5a;
+      border-radius: 7px;
+      background: #30483b;
+      color: var(--text);
+      font: inherit;
+      font-weight: 750;
+    }
+    .speed-controls button:disabled { opacity: .45; }
+    .speed-controls button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+    .speed-level { min-width: 50px; color: var(--gold); font-size: 11px; text-align: center; }
+    canvas { display: block; width: 100%; height: 100%; }
+    .side {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      overflow: auto;
+      padding: 10px;
+      background: var(--panel);
+      border-left: 1px solid #496452;
+    }
+    .section {
+      margin-top: 3px;
+      color: var(--gold);
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+    }
+    .btn {
+      padding: 10px 8px;
+      border: 1px solid #526b5a;
+      border-radius: 8px;
+      background: var(--panel2);
+      color: var(--text);
+      text-align: left;
+      font-size: 12px;
+      font-weight: 650;
+    }
+    .btn.active { border-color: var(--gold); background: #5b5033; }
+    .btn:disabled, .character-action:disabled { opacity: .4; }
+    .hint { color: var(--muted); font-size: 11px; line-height: 1.4; }
+    .log {
+      min-height: 65px;
+      padding: 8px;
+      border-radius: 8px;
+      background: #192920;
+      color: #d4dfd5;
+      font-size: 11px;
+      line-height: 1.5;
+    }
+    .bottom {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 7px 10px;
+      border-top: 1px solid #3c5748;
+      background: #101b16;
+      color: var(--muted);
+      font-size: 11px;
+    }
+    .action {
+      padding: 8px 12px;
+      border: 0;
+      border-radius: 7px;
+      background: var(--gold);
+      color: #1d241d;
+      font-weight: 800;
+    }
+    .toast {
+      position: absolute;
+      bottom: 16px;
+      left: 50%;
+      padding: 9px 13px;
+      transform: translateX(-50%);
+      border: 1px solid #78917e;
+      border-radius: 9px;
+      background: #101b16;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity .2s;
+    }
+    .toast.show { opacity: 1; }
+
+    .character-menu[hidden] { display: none; }
+    .character-menu {
+      position: fixed;
+      z-index: 5;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      background: #0b1410dd;
+    }
+    .character-panel {
+      display: grid;
+      grid-template-rows: auto auto minmax(0, 1fr);
+      width: min(720px, 100%);
+      max-height: min(85dvh, 760px);
+      overflow: hidden;
+      border: 1px solid #587260;
+      border-radius: 14px;
+      background: var(--panel);
+      box-shadow: 0 18px 60px #0009;
+    }
+    .character-heading, .character-tabs {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px 16px;
+      border-bottom: 1px solid #40594a;
+    }
+    .character-heading h2 { margin: 0; color: var(--gold); font-size: 18px; }
+    .character-counts { color: var(--muted); font-size: 12px; }
+    .close-menu, .character-tab, .character-card, .character-action {
+      border: 1px solid #526b5a;
+      border-radius: 8px;
+      background: var(--panel2);
+      color: var(--text);
+    }
+    .close-menu { padding: 7px 10px; }
+    .character-tabs { justify-content: flex-start; }
+    .character-tab { padding: 8px 12px; }
+    .character-tab.active { border-color: var(--gold); background: #5b5033; }
+    .character-content {
+      display: grid;
+      grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr);
+      min-height: 0;
+    }
+    .character-roster {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      overflow: auto;
+      padding: 12px;
+      border-right: 1px solid #40594a;
+    }
+    .character-card {
+      padding: 10px;
+      text-align: left;
+    }
+    .character-card.active { border-color: var(--gold); background: #42533d; }
+    .character-card strong, .character-card span { display: block; }
+    .character-card span { margin-top: 3px; color: var(--muted); font-size: 11px; }
+    .character-empty { margin: auto; padding: 20px; color: var(--muted); text-align: center; }
+    .character-details { overflow: auto; padding: 16px; }
+    .character-details h3 { margin: 0 0 4px; font-size: 20px; }
+    .character-subtitle { margin: 0 0 16px; color: var(--muted); }
+    .character-stat { margin: 14px 0; }
+    .character-stat-head { display: flex; justify-content: space-between; margin-bottom: 5px; font-size: 12px; }
+    .meter { height: 8px; overflow: hidden; border-radius: 5px; background: #17251f; }
+    .meter span { display: block; height: 100%; border-radius: inherit; background: var(--green); }
+    .character-note { margin: 16px 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+    .character-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+    .character-action { padding: 9px 11px; font-size: 12px; font-weight: 700; }
+    .character-action.primary { border-color: var(--gold); color: var(--gold); }
+
+    .pause-menu[hidden] { display: none; }
+    .pause-menu {
+      position: fixed;
+      z-index: 6;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      padding: 16px;
+      background: #0b1410dd;
+    }
+    .pause-panel {
+      width: min(390px, 100%);
+      padding: 24px;
+      border: 1px solid #587260;
+      border-radius: 16px;
+      background: linear-gradient(150deg, #30483b, #1d2c24);
+      box-shadow: 0 18px 60px #0009;
+      text-align: center;
+    }
+    .restart-confirm[hidden] { display: none; }
+    .restart-confirm {
+      position: fixed;
+      z-index: 7;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      padding: 16px;
+      background: #0b1410dd;
+    }
+    .restart-panel {
+      width: min(390px, 100%);
+      padding: 24px;
+      border: 1px solid #8a694d;
+      border-radius: 16px;
+      background: linear-gradient(150deg, #3c4639, #1d2c24);
+      box-shadow: 0 18px 60px #0009;
+      text-align: center;
+    }
+    .restart-panel h2 { margin: 0 0 8px; color: var(--gold); font-size: 22px; }
+    .restart-panel p { margin: 0 0 18px; color: var(--muted); line-height: 1.5; }
+    .restart-actions { display: flex; justify-content: center; flex-wrap: wrap; gap: 9px; }
+    .restart-actions button {
+      padding: 10px 13px;
+      border: 1px solid #526b5a;
+      border-radius: 8px;
+      background: var(--panel2);
+      color: var(--text);
+      font: inherit;
+      font-weight: 700;
+    }
+    .restart-actions .danger { border-color: #b66b59; background: #70443d; }
+    .pause-panel h2 { margin: 0 0 5px; color: var(--gold); font-size: 26px; }
+    .pause-panel p { margin: 0 0 18px; color: var(--muted); }
+    .pause-actions { display: grid; gap: 9px; }
+    .pause-actions button {
+      padding: 11px;
+      border: 1px solid #526b5a;
+      border-radius: 8px;
+      background: var(--panel2);
+      color: var(--text);
+      font-weight: 700;
+    }
+    .pause-actions .primary { border-color: var(--gold); background: #5b5033; }
+    .sprite-legend { display: flex; gap: 10px; color: var(--muted); font-size: 10px; }
+    .sprite-legend span::before { display: inline-block; width: 8px; height: 8px; margin-right: 4px; border-radius: 50%; content: ""; }
+    .sprite-legend .inmate::before { background: #e6a26b; }
+    .sprite-legend .guard::before { background: #8bc6dc; }
+
+    .main { grid-template-columns: minmax(0, 1fr) 220px; }
+    .side { gap: 7px; padding: 10px; }
+    .btn { min-height: 42px; line-height: 1.25; }
+    .btn small { display: block; margin-top: 3px; color: #d8dfd3; }
+    .bottom { min-height: 42px; }
+    .bottom .action { display: none; }
+
+    .situation-menu[hidden] { display: none; }
+    .situation-menu {
+      position: fixed;
+      z-index: 5;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      background: #0b1410dd;
+    }
+    .situation-panel {
+      width: min(560px, 100%);
+      max-height: min(82dvh, 680px);
+      overflow: hidden;
+      border: 1px solid #587260;
+      border-radius: 16px;
+      background: linear-gradient(155deg, #30483b, #1b2a22);
+      box-shadow: 0 18px 60px #0009;
+    }
+    .situation-heading {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 16px;
+      border-bottom: 1px solid #40594a;
+    }
+    .situation-heading h2 { margin: 0; color: var(--gold); font-size: 20px; }
+    .situation-content { max-height: calc(82dvh - 64px); overflow: auto; padding: 16px; }
+    .economy-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+    .economy-card {
+      min-width: 0;
+      padding: 12px 10px;
+      border: 1px solid #4e6656;
+      border-radius: 10px;
+      background: #1b2b22;
+      text-align: center;
+    }
+    .economy-card span { display: block; color: var(--muted); font-size: 11px; }
+    .economy-card strong { display: block; margin-top: 5px; color: var(--gold); font-size: 20px; }
+    .economy-card.negative strong { color: #e58d82; }
+    .situation-stats {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+      margin-top: 12px;
+    }
+    .situation-stat {
+      padding: 10px;
+      border-radius: 8px;
+      background: #25382e;
+      color: var(--muted);
+      line-height: 1.35;
+    }
+    .situation-stat strong { color: var(--text); }
+    .situation-log {
+      margin-top: 12px;
+      max-height: 170px;
+      overflow: auto;
+      padding: 12px;
+      border: 1px solid #40594a;
+      border-radius: 10px;
+      background: #16241c;
+      color: #d4dfd5;
+      font-size: 12px;
+      line-height: 1.65;
+    }
+    .situation-log div + div { margin-top: 8px; padding-top: 8px; border-top: 1px solid #40594a; }
+    .situation-progress {
+      margin: 12px 0 0;
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.5;
+    }
+
+    @media (max-width: 650px) {
+      .main { grid-template-columns: minmax(0, 1fr) 155px; }
+      .side { gap: 6px; padding: 7px; }
+      .btn { min-height: 38px; padding: 7px 5px; font-size: 11px; }
+      .stats { gap: 6px; font-size: 10px; }
+      .brand { font-size: 14px; }
+      .top { padding: 7px; }
+      .hint, .log { font-size: 10px; }
+      .section { font-size: 10px; }
+      .economy-grid { grid-template-columns: 1fr; }
+      .economy-card strong { font-size: 18px; }
+      .situation-menu { padding: 8px; }
+      .situation-panel { max-height: 94dvh; }
+      .situation-content { max-height: calc(94dvh - 64px); }
+      .view-controls { gap: 3px; padding: 3px; }
+      .view-controls button { min-width: 28px; min-height: 30px; padding: 3px; }
+      .view-controls #rotateView { font-size: 0; }
+      .view-controls #rotateView::after { content: "↻"; font-size: 16px; }
+      .zoom-level { min-width: 35px; }
+      .speed-controls { top: 55px; right: auto; left: 10px; }
+    }
+    @media (max-width: 480px) {
+      .character-menu { padding: 8px; }
+      .character-panel { max-height: 94dvh; }
+      .character-content { grid-template-columns: 1fr; grid-template-rows: minmax(110px, .7fr) minmax(220px, 1.3fr); }
+      .character-roster { flex-direction: row; border-right: 0; border-bottom: 1px solid #40594a; }
+      .character-card { min-width: 140px; }
+      .character-details { padding: 12px; }
+      .character-heading { padding: 10px 12px; }
+      .character-counts { font-size: 10px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="top">
+      <div class="brand">PRISON MANAGER</div>
+      <div class="stats">
+        <span class="stat">💰 <b id="cash">€ 12.000</b></span>
+        <span class="stat">👤 <b id="people">0/8</b></span>
+        <span class="stat">🛡️ <b id="guards">2</b></span>
+        <span class="stat">⭐ <b id="reputation">0</b></span>
+        <span class="stat">📅 <b id="day">Giorno 1</b></span>
+      </div>
+    </header>
+    <main class="main">
+      <div class="world">
+        <canvas id="game"></canvas>
+        <div class="view-controls" role="group" aria-label="Controlli della visuale">
+          <button id="rotateView" type="button" aria-label="Ruota la visuale">↻ Vista 1</button>
+          <button id="zoomOut" type="button" aria-label="Riduci zoom">−</button>
+          <span class="zoom-level" id="zoomLevel" aria-live="polite">100%</span>
+          <button id="zoomIn" type="button" aria-label="Aumenta zoom">+</button>
+        </div>
+        <div class="speed-controls" role="group" aria-label="Velocità del gioco">
+          <button id="speedDown" type="button" aria-label="Diminuisci velocità">−</button>
+          <span class="speed-level" id="speedLevel" aria-live="polite">1×</span>
+          <button id="speedUp" type="button" aria-label="Aumenta velocità">＋</button>
+        </div>
+        <div class="toast" id="toast" role="status"></div>
+      </div>
+      <aside class="side">
+        <div class="section">Costruisci</div>
+        <button class="btn active" data-build="cell">▦ Cella <small>€ 1.200</small></button>
+        <button class="btn" data-build="canteen">♨ Mensa <small>€ 2.000</small></button>
+        <button class="btn" data-build="yard">☀ Cortile <small>€ 1.500</small></button>
+        <button class="btn" data-build="infirmary">✚ Infermeria <small>€ 2.500</small></button>
+        <button class="btn" data-build="guard">♜ Guardia <small>€ 1.000</small></button>
+        <button class="btn" data-build="showers" disabled>🚿 Docce <small>€ 1.800 · 🔒 10 fama</small></button>
+        <button class="btn" data-build="workshop" disabled>⚒ Officina <small>€ 3.000 · 🔒 25 fama</small></button>
+        <div class="section">Gestione</div>
+        <button class="btn" id="hire">＋ Assumi guardia <small>€ 800</small></button>
+        <button class="btn" id="intake">＋ Accetta detenuti <small>+4 / € 600</small></button>
+        <button class="btn" id="peopleMenu">☷ Personaggi</button>
+        <button class="btn" id="speed">Ⅱ Menu pausa</button>
+        <button class="btn" id="openSituation">▥ Situazione</button>
+      </aside>
+    </main>
+    <footer class="bottom">
+      <span id="status">Selezionato: Cella</span>
+      <span>Prison Manager · v0.5</span>
+    </footer>
+  </div>
+
+  <section class="pause-menu" id="pauseMenu" role="dialog" aria-modal="true" aria-labelledby="pauseTitle" hidden>
+    <div class="pause-panel">
+      <h2 id="pauseTitle">Partita in pausa</h2>
+      <p id="pauseSummary">Giorno 1 · €12.000</p>
+      <div class="pause-actions">
+        <button class="primary" id="resumeGame">▶ Riprendi</button>
+        <button id="pauseSave">💾 Salva partita</button>
+        <button id="pausePeople">☷ Gestisci personaggi</button>
+        <button id="restartGame">↻ Ricomincia partita</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="restart-confirm" id="restartConfirm" role="dialog" aria-modal="true" aria-labelledby="restartTitle" hidden>
+    <div class="restart-panel">
+      <h2 id="restartTitle">Ricominciare la partita?</h2>
+      <p>I progressi salvati verranno sovrascritti con una nuova partita.</p>
+      <div class="restart-actions">
+        <button id="cancelRestart">Annulla</button>
+        <button class="danger" id="confirmRestart">Ricomincia</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="character-menu" id="characterMenu" role="dialog" aria-modal="true" aria-labelledby="characterTitle" hidden>
+    <div class="character-panel">
+      <header class="character-heading">
+        <div>
+          <h2 id="characterTitle">Personaggi</h2>
+          <div class="character-counts" id="characterCounts"></div>
+        </div>
+        <button class="close-menu" id="closeCharacterMenu" aria-label="Chiudi menu personaggi">✕</button>
+      </header>
+      <nav class="character-tabs" aria-label="Categorie personaggi">
+        <button class="character-tab active" data-character-tab="prisoner">Detenuti</button>
+        <button class="character-tab" data-character-tab="guard">Guardie</button>
+      </nav>
+      <div class="character-content">
+        <div class="character-roster" id="characterRoster"></div>
+        <div class="character-details" id="characterDetails"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="situation-menu" id="situationMenu" role="dialog" aria-modal="true" aria-labelledby="situationTitle" hidden>
+    <div class="situation-panel">
+      <header class="situation-heading">
+        <h2 id="situationTitle">Situazione del carcere</h2>
+        <button class="close-menu" id="closeSituation" aria-label="Chiudi situazione">✕</button>
+      </header>
+      <div class="situation-content">
+        <div class="economy-grid">
+          <div class="economy-card">
+            <span>Entrate giornaliere previste</span>
+            <strong id="situationIncome">€0</strong>
+          </div>
+          <div class="economy-card">
+            <span>Spese giornaliere previste</span>
+            <strong id="situationExpenses">€0</strong>
+          </div>
+          <div class="economy-card" id="situationNetCard">
+            <span>Bilancio netto previsto</span>
+            <strong id="situationNet">€0</strong>
+          </div>
+        </div>
+        <div class="situation-stats">
+          <div class="situation-stat"><strong id="situationCash">€0</strong><br>Cassa disponibile</div>
+          <div class="situation-stat"><strong id="situationPeople">0/0</strong><br>Detenuti / posti</div>
+          <div class="situation-stat"><strong id="situationGuards">0</strong><br>Guardie attive</div>
+          <div class="situation-stat"><strong id="situationReputation">0</strong><br>Fama</div>
+        </div>
+        <p class="situation-progress" id="progressHint">Tocca una casella libera per costruire.</p>
+        <div class="situation-log" id="log">Carcere appena fondato. Costruisci le prime celle.</div>
+      </div>
+    </div>
+  </section>
+
+  <script>
+    (() => {
+      'use strict';
+      const canvas = document.getElementById('game');
+      const ctx = canvas.getContext('2d');
+      const N = 9;
+      const firstNames = ['Luca', 'Marco', 'Andrea', 'Samuele', 'Matteo', 'Paolo', 'Elia', 'Davide', 'Giulia', 'Sara', 'Nadia', 'Marta', 'Elena', 'Chiara', 'Anna', 'Irene'];
+      const lastNames = ['Rossi', 'Bianchi', 'Conti', 'Greco', 'Romano', 'Ricci', 'Gallo', 'Costa', 'Moretti', 'Marino', 'Ferrari', 'Lombardi'];
+      let grid = Array.from({ length: N }, () => Array(N).fill('empty'));
+      let cash = 12000;
+      let prisoners = 0;
+      let guards = 2;
+      let day = 1;
+      let reputation = 0;
+      let selected = 'cell';
+      let paused = false;
+      let tick = 0;
+      let inmates = [];
+      let staff = [];
+      let nextCharacterId = 1;
+      let activeCharacterTab = 'prisoner';
+      let selectedCharacterId = null;
+      let feed = ['Carcere appena fondato. Costruisci le prime celle.'];
+      let gameSpeed = 1;
+      const costs = { cell: 1200, canteen: 2000, yard: 1500, infirmary: 2500, guard: 1000, showers: 1800, workshop: 3000 };
+      const labels = { cell: 'Cella', canteen: 'Mensa', yard: 'Cortile', infirmary: 'Infermeria', guard: 'Blocco guardie', showers: 'Docce', workshop: 'Officina' };
+      const unlockAt = { showers: 10, workshop: 25 };
+      const personalities = ['Socievole', 'Riflessivo', 'Determinato', 'Paziente', 'Riservato', 'Ottimista'];
+      let scale = 1;
+      let ox = 0;
+      let oy = 0;
+      let zoom = 1;
+      let cameraRotation = 0;
+      let hoverTile = null;
+      let animationFrame = 0;
+
+      function makeCharacter(type) {
+        const index = nextCharacterId++;
+        const name = `${firstNames[(index - 1) % firstNames.length]} ${lastNames[Math.floor((index - 1) / firstNames.length) % lastNames.length]}`;
+        const x = Math.random() * (N - 1);
+        const y = Math.random() * (N - 1);
+        return {
+          id: `${type}-${index}`,
+          type,
+          name,
+          personality: personalities[Math.floor(Math.random() * personalities.length)],
+          mood: 65 + Math.floor(Math.random() * 26),
+          health: 85 + Math.floor(Math.random() * 16),
+          hunger: 20 + Math.floor(Math.random() * 16),
+          hygiene: 70 + Math.floor(Math.random() * 31),
+          energy: 75 + Math.floor(Math.random() * 26),
+          working: false,
+          activity: 'Passeggiata',
+          x, y,
+          targetX: Math.random() * (N - 1),
+          targetY: Math.random() * (N - 1)
+        };
+      }
+
+      function prepareCharacter(character, type) {
+        character.type = type;
+        if (!character.personality) character.personality = personalities[Math.floor(Math.random() * personalities.length)];
+        if (!Number.isFinite(character.mood)) character.mood = 75;
+        if (!Number.isFinite(character.health)) character.health = 90;
+        if (!Number.isFinite(character.hunger)) character.hunger = 25;
+        if (!Number.isFinite(character.hygiene)) character.hygiene = 85;
+        if (!Number.isFinite(character.energy)) character.energy = 85;
+        if (typeof character.working !== 'boolean') character.working = false;
+        if (typeof character.activity !== 'string') character.activity = 'Passeggiata';
+        if (!Number.isFinite(character.x)) character.x = Math.random() * (N - 1);
+        if (!Number.isFinite(character.y)) character.y = Math.random() * (N - 1);
+        if (!Number.isFinite(character.targetX)) character.targetX = Math.random() * (N - 1);
+        if (!Number.isFinite(character.targetY)) character.targetY = Math.random() * (N - 1);
+      }
+
+      function syncCharacters() {
+        while (inmates.length < prisoners) inmates.push(makeCharacter('prisoner'));
+        inmates.length = prisoners;
+        while (staff.length < guards) staff.push(makeCharacter('guard'));
+        staff.length = guards;
+        inmates.forEach(character => prepareCharacter(character, 'prisoner'));
+        staff.forEach(character => prepareCharacter(character, 'guard'));
+      }
+
+      function msg(text) {
+        feed.unshift(text);
+        feed = feed.slice(0, 4);
+        renderFeed();
+        toast(text);
+      }
+
+      function renderFeed() {
+        const log = document.getElementById('log');
+        log.replaceChildren();
+        feed.forEach(line => {
+          const entry = document.createElement('div');
+          entry.textContent = line;
+          log.appendChild(entry);
+        });
+      }
+
+      function toast(text) {
+        const element = document.getElementById('toast');
+        element.textContent = text;
+        element.classList.add('show');
+        clearTimeout(toast.timer);
+        toast.timer = setTimeout(() => element.classList.remove('show'), 1800);
+      }
+
+      function capacity() {
+        return grid.flat().filter(type => type === 'cell').length * 2;
+      }
+
+      function update() {
+        document.getElementById('cash').textContent = '€ ' + cash.toLocaleString('it-IT');
+        document.getElementById('people').textContent = prisoners + '/' + capacity();
+        document.getElementById('guards').textContent = guards;
+        document.getElementById('reputation').textContent = reputation;
+        document.getElementById('day').textContent = 'Giorno ' + day;
+        document.getElementById('status').textContent = 'Selezionato: ' + labels[selected];
+        document.getElementById('speed').textContent = paused ? '▶ Menu pausa' : 'Ⅱ Menu pausa';
+        document.getElementById('intake').disabled = capacity() - prisoners < 4 || cash < 600;
+        document.getElementById('hire').disabled = cash < 800;
+        document.getElementById('peopleMenu').textContent = `☷ Personaggi (${prisoners + guards})`;
+        document.querySelectorAll('[data-build]').forEach(button => {
+          const type = button.dataset.build;
+          const threshold = unlockAt[type];
+          button.disabled = Number.isFinite(threshold) && reputation < threshold;
+          const price = button.querySelector('small');
+          price.textContent = Number.isFinite(threshold) && reputation < threshold
+            ? `€ ${costs[type].toLocaleString('it-IT')} · 🔒 ${threshold} fama`
+            : `€ ${costs[type].toLocaleString('it-IT')}`;
+        });
+        const nextBuilding = Object.keys(unlockAt).find(type => reputation < unlockAt[type]);
+        document.getElementById('progressHint').textContent = nextBuilding
+          ? `Prossimo sblocco: ${labels[nextBuilding]} a ${unlockAt[nextBuilding]} fama (${reputation}/${unlockAt[nextBuilding]}).`
+          : 'Tutti gli edifici sono sbloccati: continua a migliorare il benessere del carcere.';
+        document.getElementById('pauseSummary').textContent = `Giorno ${day} · €${cash.toLocaleString('it-IT')} · Fama ${reputation}`;
+        updateSpeedControls();
+        if (!document.getElementById('characterMenu').hidden) renderCharacters();
+        renderSituation();
+      }
+
+      function dailyEconomy() {
+        const buildings = grid.flat();
+        const workIncome = inmates.filter(character => character.working).length * 15;
+        const income = prisoners * 65 + workIncome;
+        const upkeep = guards * 45 + prisoners * 12 + (buildings.includes('showers') ? 20 : 0) + (buildings.includes('workshop') ? 35 : 0);
+        return { income, upkeep, workIncome };
+      }
+
+      function renderSituation() {
+        const { income, upkeep } = dailyEconomy();
+        const net = income - upkeep;
+        document.getElementById('situationIncome').textContent = '€' + income.toLocaleString('it-IT');
+        document.getElementById('situationExpenses').textContent = '€' + upkeep.toLocaleString('it-IT');
+        document.getElementById('situationNet').textContent = (net >= 0 ? '+' : '-') + '€' + Math.abs(net).toLocaleString('it-IT');
+        document.getElementById('situationNetCard').classList.toggle('negative', net < 0);
+        document.getElementById('situationCash').textContent = '€' + cash.toLocaleString('it-IT');
+        document.getElementById('situationPeople').textContent = prisoners + '/' + capacity();
+        document.getElementById('situationGuards').textContent = guards;
+        document.getElementById('situationReputation').textContent = reputation;
+      }
+
+      function dims() {
+        const rect = canvas.getBoundingClientRect();
+        const ratio = Math.min(devicePixelRatio || 1, 2);
+        canvas.width = Math.round(rect.width * ratio);
+        canvas.height = Math.round(rect.height * ratio);
+        ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+        scale = Math.min(rect.width / (N * 62), rect.height / (N * 36)) * 0.9 * zoom;
+        ox = rect.width / 2;
+        oy = rect.height * 0.19;
+        updateViewControls();
+      }
+
+      function pos(x, y) {
+        return project(x, y);
+      }
+
+      function project(x, y, z = 0) {
+        const [worldX, worldY] = cameraPoint(x, y);
+        return [ox + (worldX - worldY) * 31 * scale, oy + (worldX + worldY) * 17 * scale - z * 16 * scale];
+      }
+
+      function cameraPoint(x, y) {
+        const center = (N - 1) / 2;
+        const dx = x - center;
+        const dy = y - center;
+        if (cameraRotation === 1) return [center + dy, center - dx];
+        if (cameraRotation === 2) return [center - dx, center - dy];
+        if (cameraRotation === 3) return [center - dy, center + dx];
+        return [x, y];
+      }
+
+      function cameraDepth(x, y) {
+        const [worldX, worldY] = cameraPoint(x, y);
+        return worldX + worldY;
+      }
+
+      function updateViewControls() {
+        document.getElementById('rotateView').textContent = `↻ Vista ${cameraRotation + 1}`;
+        document.getElementById('zoomLevel').textContent = `${Math.round(zoom * 100)}%`;
+        document.getElementById('zoomOut').disabled = zoom <= 0.75;
+        document.getElementById('zoomIn').disabled = zoom >= 1.3;
+      }
+
+      function updateSpeedControls() {
+        document.getElementById('speedLevel').textContent = `${gameSpeed.toLocaleString('it-IT')}×`;
+        document.getElementById('speedDown').disabled = gameSpeed <= 0.5;
+        document.getElementById('speedUp').disabled = gameSpeed >= 4;
+      }
+
+      function changeGameSpeed(direction) {
+        const speeds = [0.5, 1, 2, 4];
+        const index = speeds.indexOf(gameSpeed);
+        gameSpeed = speeds[Math.max(0, Math.min(speeds.length - 1, index + direction))];
+        update();
+        toast(`Velocità del gioco: ${gameSpeed.toLocaleString('it-IT')}×`);
+      }
+
+      function changeZoom(amount) {
+        zoom = Math.max(0.75, Math.min(1.3, Math.round((zoom + amount) * 100) / 100));
+        dims();
+        render();
+      }
+
+      function rotateCamera() {
+        cameraRotation = (cameraRotation + 1) % 4;
+        dims();
+        render();
+      }
+
+      function poly(points, fill, stroke = '#1c3025') {
+        ctx.beginPath();
+        points.forEach((point, index) => index ? ctx.lineTo(...point) : ctx.moveTo(...point));
+        ctx.closePath();
+        ctx.fillStyle = fill;
+        ctx.fill();
+        ctx.strokeStyle = stroke;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
+
+      function worldPoly(points, fill, stroke = '#263d30') {
+        poly(points.map(point => project(point[0], point[1], point[2])), fill, stroke);
+      }
+
+      function worldLine(from, to, color, width = 1) {
+        ctx.beginPath();
+        ctx.moveTo(...project(from[0], from[1], from[2]));
+        ctx.lineTo(...project(to[0], to[1], to[2]));
+        ctx.strokeStyle = color;
+        ctx.lineWidth = width;
+        ctx.stroke();
+      }
+
+      function drawTile(x, y, type) {
+        const [cx, cy] = pos(x, y);
+        const w = 31 * scale;
+        const h = 17 * scale;
+        const path = x === 4 || y === 4;
+        const grass = ['#688764', '#6d8b67', '#64815f', '#718e69'][(x * 3 + y * 5) % 4];
+        const ground = type === 'yard' ? '#829967' : path ? '#879174' : grass;
+        poly([[cx, cy - h], [cx + w, cy], [cx, cy + h], [cx - w, cy]], ground, '#3c5a40');
+        if ((x + y) % 3 === 0) {
+          ctx.beginPath();
+          ctx.moveTo(cx - w * 0.48, cy);
+          ctx.lineTo(cx, cy + h * 0.48);
+          ctx.strokeStyle = '#b7c18a20';
+          ctx.lineWidth = Math.max(1, scale * 0.8);
+          ctx.stroke();
+        }
+      }
+
+      function drawBox(x0, y0, x1, y1, z0, z1, colors) {
+        worldPoly([[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]], colors.right);
+        worldPoly([[x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]], colors.front);
+        worldPoly([[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], colors.top);
+      }
+
+      function drawXWindow(x, y, z, width = 0.14, height = 0.2) {
+        worldPoly([[x, y - width / 2, z - height / 2], [x, y + width / 2, z - height / 2],
+          [x, y + width / 2, z + height / 2], [x, y - width / 2, z + height / 2]], '#264249', '#d2c49a');
+        worldLine([x, y, z - height / 2], [x, y, z + height / 2], '#b5c5b0', 0.7 * scale);
+      }
+
+      function drawYWindow(x, y, z, width = 0.14, height = 0.2) {
+        worldPoly([[x - width / 2, y, z - height / 2], [x + width / 2, y, z - height / 2],
+          [x + width / 2, y, z + height / 2], [x - width / 2, y, z + height / 2]], '#29484b', '#d2c49a');
+        worldLine([x, y, z - height / 2], [x, y, z + height / 2], '#b5c5b0', 0.7 * scale);
+      }
+
+      function drawYard(x, y) {
+        const r = 0.34;
+        const x0 = x - r;
+        const x1 = x + r;
+        const y0 = y - r;
+        const y1 = y + r;
+        worldPoly([[x0, y0, 0.025], [x1, y0, 0.025], [x1, y1, 0.025], [x0, y1, 0.025]], '#8b9868', '#d2c48a');
+        worldLine([x, y0, 0.03], [x, y1, 0.03], '#e7dcaa', 1.1 * scale);
+        worldPoly([[x - 0.13, y - 0.12, 0.035], [x + 0.13, y - 0.12, 0.035],
+          [x + 0.13, y + 0.12, 0.035], [x - 0.13, y + 0.12, 0.035]], '#839161', '#e7dcaa');
+        for (let edge = 0; edge < 4; edge++) {
+          const a = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]][edge];
+          const b = [[x1, y0], [x1, y1], [x0, y1], [x0, y0]][edge];
+          worldLine([a[0], a[1], 0.22], [b[0], b[1], 0.22], '#52694a', 1.2 * scale);
+          for (let step = 0; step <= 3; step++) {
+            const t = step / 3;
+            const px = a[0] + (b[0] - a[0]) * t;
+            const py = a[1] + (b[1] - a[1]) * t;
+            worldLine([px, py, 0.03], [px, py, 0.24], '#d4c38a', 0.8 * scale);
+          }
+        }
+      }
+
+      function drawBuilding(x, y, type) {
+        if (type === 'yard') {
+          drawYard(x, y);
+          return;
+        }
+        const palettes = {
+          cell: { right: '#80654f', front: '#a17e5c', top: '#bd9a70', roof: '#815342', glass: '#284347' },
+          canteen: { right: '#947c50', front: '#b49a5e', top: '#d0b66f', roof: '#9a7147', glass: '#31504c' },
+          infirmary: { right: '#75877d', front: '#a3b2a1', top: '#d4d7bf', roof: '#bcc8b5', glass: '#31545a' },
+          guard: { right: '#536777', front: '#71879a', top: '#99aab3', roof: '#475c68', glass: '#1e3c48' },
+          showers: { right: '#5d8a90', front: '#7fb0b4', top: '#a4d0cb', roof: '#54818a', glass: '#244c54' },
+          workshop: { right: '#806147', front: '#a27a50', top: '#c4935d', roof: '#594a3e', glass: '#304448' }
+        };
+        const palette = palettes[type];
+        const radius = type === 'guard' ? 0.3 : 0.35;
+        const x0 = x - radius;
+        const x1 = x + radius;
+        const y0 = y - radius;
+        const y1 = y + radius;
+        const height = type === 'guard' ? 1.45 : type === 'cell' ? 0.94 : 0.78;
+        const roofZ = height + 0.1;
+
+        ctx.save();
+        ctx.fillStyle = '#0c171333';
+        ctx.beginPath();
+        const [shadowX, shadowY] = pos(x, y);
+        ctx.ellipse(shadowX + 5 * scale, shadowY + 2 * scale, 20 * scale, 8 * scale, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        drawBox(x0, y0, x1, y1, 0.02, height, palette);
+        const roofColors = { right: palette.right, front: palette.front, top: palette.roof };
+        drawBox(x0 - 0.045, y0 - 0.045, x1 + 0.045, y1 + 0.045, height - 0.07, roofZ, roofColors);
+        const windowHeight = type === 'guard' ? 0.24 : 0.2;
+        drawXWindow(x1 + 0.003, y0 + radius * 0.8, height * 0.55, 0.16, windowHeight);
+        drawYWindow(x0 + radius * 0.8, y1 + 0.003, height * 0.55, 0.16, windowHeight);
+        worldPoly([[x - 0.1, y1 + 0.004, 0.025], [x + 0.1, y1 + 0.004, 0.025],
+          [x + 0.1, y1 + 0.004, 0.42], [x - 0.1, y1 + 0.004, 0.42]], '#49372c', '#d0b784');
+
+        if (type === 'infirmary') {
+          const z = roofZ + 0.012;
+          worldPoly([[x - 0.035, y - 0.17, z], [x + 0.035, y - 0.17, z],
+            [x + 0.035, y + 0.17, z], [x - 0.035, y + 0.17, z]], '#d85d53', '#f0d7b4');
+          worldPoly([[x - 0.17, y - 0.035, z + 0.002], [x + 0.17, y - 0.035, z + 0.002],
+            [x + 0.17, y + 0.035, z + 0.002], [x - 0.17, y + 0.035, z + 0.002]], '#d85d53', '#f0d7b4');
+        } else if (type === 'workshop') {
+          drawBox(x1 - 0.19, y0 + 0.08, x1 - 0.08, y0 + 0.19, roofZ, roofZ + 0.42,
+            { right: '#55463b', front: '#79624a', top: '#a08a6b' });
+        } else if (type === 'canteen') {
+          drawBox(x - 0.13, y - 0.12, x + 0.13, y + 0.12, roofZ, roofZ + 0.11,
+            { right: '#765f42', front: '#947a50', top: '#4d5b4b' });
+        } else if (type === 'showers') {
+          drawBox(x - 0.25, y - 0.22, x - 0.08, y - 0.05, roofZ, roofZ + 0.15,
+            { right: '#54868a', front: '#78adb0', top: '#9acac3' });
+          drawBox(x + 0.08, y + 0.05, x + 0.25, y + 0.22, roofZ, roofZ + 0.15,
+            { right: '#54868a', front: '#78adb0', top: '#9acac3' });
+        } else if (type === 'guard') {
+          worldLine([x - 0.22, y - 0.22, roofZ + 0.04], [x + 0.22, y - 0.22, roofZ + 0.04], '#d2bd85', 1.2 * scale);
+          worldLine([x + 0.22, y - 0.22, roofZ + 0.04], [x + 0.22, y + 0.22, roofZ + 0.04], '#d2bd85', 1.2 * scale);
+          worldLine([x + 0.22, y + 0.22, roofZ + 0.04], [x - 0.22, y + 0.22, roofZ + 0.04], '#d2bd85', 1.2 * scale);
+          worldLine([x - 0.22, y + 0.22, roofZ + 0.04], [x - 0.22, y - 0.22, roofZ + 0.04], '#d2bd85', 1.2 * scale);
+        }
+        ctx.restore();
+      }
+
+      function drawPerimeter() {
+        const edge = [
+          [[-0.5, -0.5], [N - 0.5, -0.5]],
+          [[N - 0.5, -0.5], [N - 0.5, N - 0.5]],
+          [[N - 0.5, N - 0.5], [-0.5, N - 0.5]],
+          [[-0.5, N - 0.5], [-0.5, -0.5]]
+        ];
+        edge.forEach(([a, b]) => {
+          worldLine([a[0], a[1], 0.12], [b[0], b[1], 0.12], '#34483a', 1.8 * scale);
+          worldLine([a[0], a[1], 0.65], [b[0], b[1], 0.65], '#a6a879', 1.2 * scale);
+          for (let step = 0; step <= N; step++) {
+            const t = step / N;
+            const x = a[0] + (b[0] - a[0]) * t;
+            const y = a[1] + (b[1] - a[1]) * t;
+            worldLine([x, y, 0.08], [x, y, 0.72], '#d1bd86', 1.15 * scale);
+          }
+        });
+      }
+
+      function drawWalker(character, frame) {
+        const [cx, cy] = pos(character.x, character.y);
+        const unit = Math.max(0.7, scale * 0.9);
+        const step = Math.sin(frame * 7 + character.id.length) * unit * 0.8;
+        const color = character.type === 'guard' ? '#8bc6dc' : '#e6a26b';
+        const side = character.type === 'guard' ? '#3d7486' : '#a95f47';
+        ctx.save();
+        ctx.fillStyle = '#0b171c88';
+        ctx.beginPath();
+        ctx.ellipse(cx, cy + 2 * unit, 5 * unit, 2 * unit, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#26342d';
+        ctx.lineWidth = Math.max(1.2, unit * 1.4);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(cx - 1.5 * unit, cy - 1 * unit);
+        ctx.lineTo(cx - 2 * unit + step, cy + 4.5 * unit);
+        ctx.moveTo(cx + 1.5 * unit, cy - 1 * unit);
+        ctx.lineTo(cx + 2 * unit - step, cy + 4.5 * unit);
+        ctx.stroke();
+        const uniform = ctx.createLinearGradient(cx - 4 * unit, cy - 9 * unit, cx + 4 * unit, cy);
+        uniform.addColorStop(0, color);
+        uniform.addColorStop(0.62, color);
+        uniform.addColorStop(1, side);
+        ctx.fillStyle = uniform;
+        ctx.beginPath();
+        ctx.moveTo(cx - 3.2 * unit, cy - 9 * unit);
+        ctx.lineTo(cx + 2.5 * unit, cy - 9 * unit);
+        ctx.lineTo(cx + 3.6 * unit, cy - 1 * unit);
+        ctx.lineTo(cx + 2.2 * unit, cy + 0.5 * unit);
+        ctx.lineTo(cx - 2.5 * unit, cy + 0.5 * unit);
+        ctx.lineTo(cx - 3.8 * unit, cy - 1 * unit);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = '#f1d9b66b';
+        ctx.lineWidth = Math.max(0.7, unit * 0.45);
+        ctx.stroke();
+        ctx.strokeStyle = '#583d32';
+        ctx.lineWidth = Math.max(1, unit * 1.1);
+        ctx.beginPath();
+        ctx.moveTo(cx - 3 * unit, cy - 7 * unit);
+        ctx.lineTo(cx - 4 * unit + step * 0.3, cy - 2 * unit);
+        ctx.moveTo(cx + 2.5 * unit, cy - 7 * unit);
+        ctx.lineTo(cx + 4 * unit - step * 0.3, cy - 2 * unit);
+        ctx.stroke();
+        const skin = ctx.createRadialGradient(cx - unit, cy - 12 * unit, unit * 0.2, cx, cy - 11 * unit, 3 * unit);
+        skin.addColorStop(0, '#ffe4bd');
+        skin.addColorStop(1, '#be8c68');
+        ctx.fillStyle = skin;
+        ctx.beginPath();
+        ctx.arc(cx, cy - 11 * unit, 2.5 * unit, 0, Math.PI * 2);
+        ctx.fill();
+        if (character.type === 'guard') {
+          ctx.fillStyle = '#355769';
+          ctx.beginPath();
+          ctx.moveTo(cx - 3 * unit, cy - 12 * unit);
+          ctx.lineTo(cx + 3 * unit, cy - 12 * unit);
+          ctx.lineTo(cx + 2.2 * unit, cy - 14 * unit);
+          ctx.lineTo(cx - 2.2 * unit, cy - 14 * unit);
+          ctx.closePath();
+          ctx.fill();
+          ctx.fillStyle = '#e5c775';
+          ctx.fillRect(cx - 0.7 * unit, cy - 7 * unit, 1.4 * unit, 2 * unit);
+        }
+        ctx.restore();
+      }
+
+      function findBuilding(type) {
+        for (let y = 0; y < N; y++) {
+          for (let x = 0; x < N; x++) {
+            if (grid[y][x] === type) return [x, y];
+          }
+        }
+        return null;
+      }
+
+      function randomWalkableTarget() {
+        const options = [];
+        for (let y = 0; y < N; y++) {
+          for (let x = 0; x < N; x++) {
+            if (grid[y][x] === 'empty') options.push([x, y]);
+          }
+        }
+        const [x, y] = options.length
+          ? options[Math.floor(Math.random() * options.length)]
+          : [Math.random() * (N - 1), Math.random() * (N - 1)];
+        return [Math.max(0, Math.min(N - 1, x + (Math.random() - 0.5) * 0.5)),
+          Math.max(0, Math.min(N - 1, y + (Math.random() - 0.5) * 0.5))];
+      }
+
+      function targetNearBuilding(building) {
+        const [x, y] = building;
+        const options = [[x - 0.65, y], [x + 0.65, y], [x, y - 0.65], [x, y + 0.65]]
+          .filter(([targetX, targetY]) => {
+            if (targetX < 0 || targetY < 0 || targetX >= N || targetY >= N) return false;
+            const row = grid[Math.round(targetY)];
+            return row && row[Math.round(targetX)] === 'empty';
+          });
+        if (!options.length) return null;
+        return options[Math.floor(Math.random() * options.length)];
+      }
+
+      function chooseCharacterTarget(character) {
+        const priorities = [
+          { condition: character.health < 60 && cash >= 100, building: 'infirmary', activity: 'Assistenza medica' },
+          { condition: character.hunger > 55 && cash >= 35, building: 'canteen', activity: 'In mensa' },
+          { condition: character.hygiene < 45, building: 'showers', activity: 'Doccia' },
+          { condition: character.energy < 35, building: 'yard', activity: 'Pausa in cortile' },
+          { condition: character.working, building: 'workshop', activity: 'Manutenzione' },
+          { condition: character.type === 'guard', building: 'guard', activity: 'Pattuglia' }
+        ];
+        let destination = null;
+        for (const priority of priorities) {
+          if (!priority.condition) continue;
+          const building = findBuilding(priority.building);
+          if (!building) continue;
+          destination = targetNearBuilding(building);
+          if (!destination) continue;
+          character.activity = priority.activity;
+          break;
+        }
+        if (!destination) {
+          destination = randomWalkableTarget();
+          character.activity = character.type === 'guard' ? 'Pattuglia' : 'Passeggiata';
+        }
+        [character.targetX, character.targetY] = destination;
+      }
+
+      function completeActivity(character) {
+        let changed = false;
+        if (character.activity === 'In mensa' && character.hunger > 0 && cash >= 35) {
+          cash -= 35;
+          character.hunger = Math.max(0, character.hunger - 35);
+          character.mood = Math.min(100, character.mood + 2);
+          changed = true;
+        } else if (character.activity === 'Doccia' && character.hygiene < 100) {
+          character.hygiene = Math.min(100, character.hygiene + 35);
+          character.mood = Math.min(100, character.mood + 1);
+          changed = true;
+        } else if (character.activity === 'Pausa in cortile') {
+          character.energy = Math.min(100, character.energy + 20);
+          character.mood = Math.min(100, character.mood + 3);
+          changed = true;
+        } else if (character.activity === 'Assistenza medica' && character.health < 100 && cash >= 100) {
+          cash -= 100;
+          character.health = Math.min(100, character.health + 30);
+          changed = true;
+        }
+        return changed;
+      }
+
+      function moveWalkers(delta) {
+        let moved = false;
+        [...inmates, ...staff].forEach(character => {
+          const dx = character.targetX - character.x;
+          const dy = character.targetY - character.y;
+          const distance = Math.hypot(dx, dy);
+          if (distance < 0.08) {
+            const changed = completeActivity(character);
+            chooseCharacterTarget(character);
+            if (changed) {
+              update();
+              save(false);
+            }
+            return;
+          }
+          const speed = character.type === 'guard' ? 0.42 : 0.32;
+          const step = Math.min(distance, speed * delta);
+          character.x += dx / distance * step;
+          character.y += dy / distance * step;
+          moved = true;
+        });
+        return moved;
+      }
+
+      function render() {
+        const rect = canvas.getBoundingClientRect();
+        ctx.clearRect(0, 0, rect.width, rect.height);
+        for (let y = 0; y < N; y++) {
+          for (let x = 0; x < N; x++) drawTile(x, y, grid[y][x]);
+        }
+        if (hoverTile) {
+          const [cx, cy] = pos(hoverTile[0], hoverTile[1]);
+          const w = 31 * scale;
+          const h = 17 * scale;
+          poly([[cx, cy - h], [cx + w, cy], [cx, cy + h], [cx - w, cy]], '#e6bd6728', '#e6bd67');
+        }
+        drawPerimeter();
+        const objects = [];
+        for (let y = 0; y < N; y++) {
+          for (let x = 0; x < N; x++) {
+            if (grid[y][x] !== 'empty') objects.push({ depth: cameraDepth(x, y), x, y, type: 'building' });
+          }
+        }
+        [...inmates, ...staff].forEach(character => objects.push({
+          depth: cameraDepth(character.x, character.y),
+          type: 'walker',
+          character
+        }));
+        objects.sort((a, b) => {
+          const depth = a.depth - b.depth;
+          if (depth) return depth;
+          if (a.type === b.type) return 0;
+          return a.type === 'building' ? -1 : 1;
+        }).forEach(object => {
+          if (object.type === 'building') drawBuilding(object.x, object.y, grid[object.y][object.x]);
+          else drawWalker(object.character, performance.now() / 1000);
+        });
+        const [cx, cy] = pos(4, N - 1);
+        ctx.fillStyle = '#e7d5a5';
+        ctx.shadowColor = '#111d17';
+        ctx.shadowBlur = 5 * scale;
+        ctx.font = `bold ${Math.max(10, 11 * scale)}px sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.fillText('PRISON MANAGER', ox, cy + 27 * scale);
+        ctx.shadowBlur = 0;
+      }
+
+      function hit(px, py) {
+        let best = null;
+        let distance = 1e9;
+        for (let y = 0; y < N; y++) {
+          for (let x = 0; x < N; x++) {
+            const [cx, cy] = pos(x, y);
+            let current = Math.abs(px - cx) / (31 * scale) + Math.abs(py - cy) / (17 * scale);
+            const type = grid[y][x];
+            if (type !== 'empty' && type !== 'yard') {
+              const height = type === 'guard' ? 1.55 : type === 'cell' ? 1.04 : 0.88;
+              const [roofX, roofY] = project(x, y, height);
+              current = Math.min(current,
+                Math.abs(px - roofX) / (31 * scale) + Math.abs(py - roofY) / (17 * scale));
+            }
+            if (current < distance) {
+              distance = current;
+              best = [x, y];
+            }
+          }
+        }
+        return distance < 1.1 ? best : null;
+      }
+
+      function save(show) {
+        const data = { grid, cash, prisoners, guards, day, reputation, feed, inmates, staff, nextCharacterId };
+        try {
+          localStorage.setItem('prisonManagerSave', JSON.stringify(data));
+          if (show) toast('Partita salvata sul dispositivo');
+        } catch (error) {
+          if (show) toast('Errore salvataggio');
+        }
+      }
+
+      function load() {
+        try {
+          const data = JSON.parse(localStorage.getItem('prisonManagerSave'));
+          if (!data) return;
+          grid = data.grid || grid;
+          cash = Number.isFinite(data.cash) ? data.cash : cash;
+          prisoners = Number.isFinite(data.prisoners) ? data.prisoners : prisoners;
+          guards = Number.isFinite(data.guards) ? data.guards : guards;
+          day = Number.isFinite(data.day) ? data.day : day;
+          reputation = Number.isFinite(data.reputation) ? data.reputation : reputation;
+          feed = Array.isArray(data.feed) ? data.feed : feed;
+          inmates = Array.isArray(data.inmates) ? data.inmates : [];
+          staff = Array.isArray(data.staff) ? data.staff : [];
+          nextCharacterId = Number.isFinite(data.nextCharacterId) ? data.nextCharacterId : 1;
+        } catch (error) {
+          toast('Salvataggio non leggibile: inizio una nuova partita');
+        }
+        syncCharacters();
+      }
+
+      function changeTab(tab) {
+        activeCharacterTab = tab;
+        selectedCharacterId = null;
+        document.querySelectorAll('[data-character-tab]').forEach(button => {
+          button.classList.toggle('active', button.dataset.characterTab === tab);
+        });
+        renderCharacters();
+      }
+
+      function openCharacters() {
+        document.getElementById('pauseMenu').hidden = true;
+        document.getElementById('characterMenu').hidden = false;
+        paused = true;
+        stopAnimation();
+        changeTab(inmates.length ? 'prisoner' : 'guard');
+        update();
+      }
+
+      function closeCharacters() {
+        document.getElementById('characterMenu').hidden = true;
+        if (document.getElementById('pauseMenu').hidden) {
+          paused = false;
+          startAnimation();
+        }
+        update();
+      }
+
+      function openSituation() {
+        document.getElementById('pauseMenu').hidden = true;
+        document.getElementById('characterMenu').hidden = true;
+        document.getElementById('situationMenu').hidden = false;
+        paused = true;
+        stopAnimation();
+        renderSituation();
+      }
+
+      function closeSituation() {
+        document.getElementById('situationMenu').hidden = true;
+        paused = false;
+        update();
+        startAnimation();
+      }
+
+      function openPauseMenu() {
+        paused = true;
+        stopAnimation();
+        document.getElementById('pauseMenu').hidden = false;
+        update();
+      }
+
+      function resumeGame() {
+        document.getElementById('pauseMenu').hidden = true;
+        document.getElementById('restartConfirm').hidden = true;
+        document.getElementById('characterMenu').hidden = true;
+        document.getElementById('situationMenu').hidden = true;
+        paused = false;
+        update();
+        startAnimation();
+      }
+
+      function restartGame() {
+        grid = Array.from({ length: N }, () => Array(N).fill('empty'));
+        cash = 12000;
+        prisoners = 0;
+        guards = 2;
+        day = 1;
+        reputation = 0;
+        selected = 'cell';
+        paused = false;
+        tick = 0;
+        inmates = [];
+        staff = [];
+        nextCharacterId = 1;
+        selectedCharacterId = null;
+        feed = ['Carcere appena fondato. Costruisci le prime celle.'];
+        document.getElementById('restartConfirm').hidden = true;
+        document.getElementById('pauseMenu').hidden = true;
+        document.getElementById('characterMenu').hidden = true;
+        document.querySelectorAll('[data-build]').forEach(button => {
+          button.classList.toggle('active', button.dataset.build === selected);
+        });
+        syncCharacters();
+        renderFeed();
+        update();
+        render();
+        save(false);
+        toast('Nuova partita iniziata');
+        startAnimation();
+      }
+
+      function showRestartConfirmation() {
+        document.getElementById('restartConfirm').hidden = false;
+      }
+
+      function changeCharacter(character, changes, notification) {
+        Object.assign(character, changes);
+        msg(notification);
+        save(false);
+        update();
+      }
+
+      function interact(character, action) {
+        if (action === 'talk') {
+          const amount = character.personality === 'Socievole' ? 18 : character.type === 'guard' ? 10 : 12;
+          character.mood = Math.min(100, character.mood + amount);
+          changeCharacter(character, { mood: character.mood }, `Colloquio con ${character.name}: umore migliorato.`);
+          return;
+        }
+        if (action === 'work') {
+          if (!grid.flat().includes('workshop')) {
+            toast('Costruisci un’officina per assegnare turni di manutenzione');
+            return;
+          }
+          character.working = !character.working;
+          const message = character.working
+            ? `${character.name} ha iniziato un turno di manutenzione (+€15 al giorno).`
+            : `${character.name} è stato rimosso dal turno di manutenzione.`;
+          changeCharacter(character, { working: character.working }, message);
+          return;
+        }
+        if (action === 'meal') {
+          if (!grid.flat().includes('canteen')) {
+            toast('Costruisci una mensa prima di distribuire i pasti');
+            return;
+          }
+          if (character.hunger <= 0) {
+            toast(`${character.name} non ha bisogno di mangiare`);
+            return;
+          }
+          if (cash < 35) {
+            toast('Fondi insufficienti: servono €35');
+            return;
+          }
+          cash -= 35;
+          character.hunger = Math.max(0, character.hunger - 40);
+          changeCharacter(character, { hunger: character.hunger }, `Pasto servito a ${character.name}.`);
+          return;
+        }
+        if (action === 'shower') {
+          if (!grid.flat().includes('showers')) {
+            toast('Costruisci le docce per migliorare l’igiene');
+            return;
+          }
+          if (character.hygiene >= 100) {
+            toast(`${character.name} è già in ordine`);
+            return;
+          }
+          character.hygiene = Math.min(100, character.hygiene + 40);
+          changeCharacter(character, { hygiene: character.hygiene }, `${character.name} ha fatto una doccia.`);
+          return;
+        }
+        if (action === 'medical') {
+          if (!grid.flat().includes('infirmary')) {
+            toast('Costruisci un’infermeria per offrire assistenza medica');
+            return;
+          }
+          if (character.health >= 100) {
+            toast(`${character.name} è in buona salute`);
+            return;
+          }
+          if (cash < 100) {
+            toast('Fondi insufficienti: servono €100');
+            return;
+          }
+          cash -= 100;
+          character.health = Math.min(100, character.health + 30);
+          changeCharacter(character, { health: character.health }, `${character.name} ha ricevuto assistenza medica.`);
+        }
+      }
+
+      function addMeter(parent, label, value, inverse = false) {
+        const row = document.createElement('div');
+        row.className = 'character-stat';
+        const head = document.createElement('div');
+        head.className = 'character-stat-head';
+        const title = document.createElement('span');
+        title.textContent = label;
+        const score = document.createElement('strong');
+        score.textContent = `${value}/100`;
+        head.append(title, score);
+        const meter = document.createElement('div');
+        meter.className = 'meter';
+        const fill = document.createElement('span');
+        fill.style.width = `${Math.max(0, Math.min(100, value))}%`;
+        fill.style.background = (inverse ? value > 65 : value < 35) ? 'var(--red)' : 'var(--green)';
+        meter.appendChild(fill);
+        row.append(head, meter);
+        parent.appendChild(row);
+      }
+
+      function addCharacterAction(parent, label, action, primary = false) {
+        const button = document.createElement('button');
+        button.className = 'character-action' + (primary ? ' primary' : '');
+        button.textContent = label;
+        button.addEventListener('click', () => interact(currentCharacter(), action));
+        parent.appendChild(button);
+      }
+
+      function currentCharacter() {
+        const group = activeCharacterTab === 'prisoner' ? inmates : staff;
+        return group.find(character => character.id === selectedCharacterId) || group[0];
+      }
+
+      function renderCharacters() {
+        const roster = document.getElementById('characterRoster');
+        const details = document.getElementById('characterDetails');
+        const counts = document.getElementById('characterCounts');
+        const group = activeCharacterTab === 'prisoner' ? inmates : staff;
+        counts.textContent = `${inmates.length} detenuti · ${staff.length} guardie`;
+        roster.replaceChildren();
+        details.replaceChildren();
+
+        if (group.length === 0) {
+          const empty = document.createElement('div');
+          empty.className = 'character-empty';
+          empty.textContent = activeCharacterTab === 'prisoner'
+            ? 'Non ci sono ancora detenuti. Costruisci celle e accettane di nuovi.'
+            : 'Non ci sono guardie. Assumine una dal pannello di gestione.';
+          roster.appendChild(empty);
+          return;
+        }
+
+        if (!group.some(character => character.id === selectedCharacterId)) selectedCharacterId = group[0].id;
+        group.forEach(character => {
+          const card = document.createElement('button');
+          card.className = 'character-card' + (character.id === selectedCharacterId ? ' active' : '');
+          const name = document.createElement('strong');
+          name.textContent = character.name;
+          const status = document.createElement('span');
+          status.textContent = `${character.activity || 'Passeggiata'} · umore ${character.mood} · salute ${character.health}`;
+          card.append(name, status);
+          card.addEventListener('click', () => {
+            selectedCharacterId = character.id;
+            renderCharacters();
+          });
+          roster.appendChild(card);
+        });
+
+        const character = currentCharacter();
+        if (!character) return;
+        const title = document.createElement('h3');
+        title.textContent = character.name;
+        const subtitle = document.createElement('p');
+        subtitle.className = 'character-subtitle';
+        subtitle.textContent = `${activeCharacterTab === 'prisoner' ? 'Detenuto' : 'Guardia'} · ${character.personality} · ${character.activity || 'Passeggiata'}`;
+        details.append(title, subtitle);
+        addMeter(details, 'Umore', character.mood);
+        addMeter(details, 'Salute', character.health);
+        addMeter(details, 'Fame (alta = bisogno)', character.hunger, true);
+        addMeter(details, 'Igiene', character.hygiene);
+        addMeter(details, 'Energia', character.energy);
+        const note = document.createElement('p');
+        note.className = 'character-note';
+        if (activeCharacterTab === 'prisoner') {
+          note.textContent = character.working
+            ? 'Turno attivo: contribuisce €15 alle entrate giornaliere. Fame, igiene ed energia influenzano il benessere.'
+            : 'I bisogni cambiano ogni giorno. Un colloquio migliora l’umore; officina e lavoro sbloccano entrate extra.';
+        } else {
+          note.textContent = 'Il briefing migliora il morale. Tieni sotto controllo salute, fame, igiene ed energia.';
+        }
+        details.appendChild(note);
+        const actions = document.createElement('div');
+        actions.className = 'character-actions';
+        addCharacterAction(actions, activeCharacterTab === 'prisoner' ? 'Colloquio' : 'Briefing', 'talk', true);
+        if (activeCharacterTab === 'prisoner') {
+          addCharacterAction(actions, character.working ? 'Termina turno' : 'Assegna manutenzione', 'work');
+        }
+        addCharacterAction(actions, 'Offri pasto · €35', 'meal');
+        addCharacterAction(actions, 'Fai una doccia', 'shower');
+        addCharacterAction(actions, 'Assistenza medica · €100', 'medical');
+        details.appendChild(actions);
+      }
+
+      canvas.addEventListener('pointermove', event => {
+        const rect = canvas.getBoundingClientRect();
+        const point = hit(event.clientX - rect.left, event.clientY - rect.top);
+        if (point && hoverTile && point[0] === hoverTile[0] && point[1] === hoverTile[1]) return;
+        if (!point && !hoverTile) return;
+        hoverTile = point;
+        canvas.style.cursor = point ? 'pointer' : 'default';
+        render();
+      });
+      canvas.addEventListener('pointerleave', () => {
+        if (!hoverTile) return;
+        hoverTile = null;
+        canvas.style.cursor = 'default';
+        render();
+      });
+      canvas.addEventListener('pointerdown', event => {
+        const rect = canvas.getBoundingClientRect();
+        const point = hit(event.clientX - rect.left, event.clientY - rect.top);
+        if (!point) return;
+        const [x, y] = point;
+        if (grid[y][x] !== 'empty') {
+          toast('Casella già occupata');
+          return;
+        }
+        if (cash < costs[selected]) {
+          toast('Fondi insufficienti');
+          return;
+        }
+        cash -= costs[selected];
+        grid[y][x] = selected;
+        msg(selected === 'cell' ? 'Nuova cella costruita: +2 posti.' : labels[selected] + ' costruita.');
+        update();
+        render();
+        save(false);
+      });
+
+      document.querySelectorAll('[data-build]').forEach(button => {
+        button.addEventListener('click', () => {
+          selected = button.dataset.build;
+          document.querySelectorAll('[data-build]').forEach(item => item.classList.toggle('active', item === button));
+          update();
+        });
+      });
+      document.getElementById('hire').addEventListener('click', () => {
+        if (cash < 800) return;
+        cash -= 800;
+        guards++;
+        syncCharacters();
+        msg('Hai assunto una guardia.');
+        update();
+        save(false);
+      });
+      document.getElementById('intake').addEventListener('click', () => {
+        if (capacity() - prisoners < 4 || cash < 600) return;
+        cash -= 600;
+        prisoners += 4;
+        syncCharacters();
+        msg('Sono arrivati 4 nuovi detenuti.');
+        update();
+        save(false);
+      });
+      document.getElementById('peopleMenu').addEventListener('click', openCharacters);
+      document.getElementById('closeCharacterMenu').addEventListener('click', closeCharacters);
+      document.getElementById('characterMenu').addEventListener('click', event => {
+        if (event.target.id === 'characterMenu') closeCharacters();
+      });
+      document.querySelectorAll('[data-character-tab]').forEach(button => {
+        button.addEventListener('click', () => changeTab(button.dataset.characterTab));
+      });
+      document.getElementById('openSituation').addEventListener('click', openSituation);
+      document.getElementById('closeSituation').addEventListener('click', closeSituation);
+      document.getElementById('situationMenu').addEventListener('click', event => {
+        if (event.target.id === 'situationMenu') closeSituation();
+      });
+      document.getElementById('speed').addEventListener('click', openPauseMenu);
+      document.getElementById('resumeGame').addEventListener('click', resumeGame);
+      document.getElementById('pauseSave').addEventListener('click', () => save(true));
+      document.getElementById('pausePeople').addEventListener('click', openCharacters);
+      document.getElementById('restartGame').addEventListener('click', showRestartConfirmation);
+      document.getElementById('cancelRestart').addEventListener('click', () => {
+        document.getElementById('restartConfirm').hidden = true;
+      });
+      document.getElementById('confirmRestart').addEventListener('click', restartGame);
+      document.getElementById('rotateView').addEventListener('click', rotateCamera);
+      document.getElementById('zoomOut').addEventListener('click', () => changeZoom(-0.1));
+      document.getElementById('zoomIn').addEventListener('click', () => changeZoom(0.1));
+      document.getElementById('speedDown').addEventListener('click', () => changeGameSpeed(-1));
+      document.getElementById('speedUp').addEventListener('click', () => changeGameSpeed(1));
+
+      load();
+      renderFeed();
+      document.addEventListener('keydown', event => {
+        if (event.key === 'Escape') {
+          if (!document.getElementById('pauseMenu').hidden || !document.getElementById('characterMenu').hidden || !document.getElementById('situationMenu').hidden) {
+            resumeGame();
+          } else {
+            openPauseMenu();
+          }
+          return;
+        }
+        if (paused) return;
+        if (event.key.toLowerCase() === 'r') rotateCamera();
+        else if (event.key === '+' || event.key === '=') changeZoom(0.1);
+        else if (event.key === '-' || event.key === '_') changeZoom(-0.1);
+      });
+      setInterval(() => {
+        if (paused) return;
+        tick += gameSpeed;
+        if (tick < 12) return;
+        tick -= 12;
+        day++;
+        const hasCanteen = grid.flat().includes('canteen');
+        const hasYard = grid.flat().includes('yard');
+        const hasShowers = grid.flat().includes('showers');
+        const hasInfirmary = grid.flat().includes('infirmary');
+        [...inmates, ...staff].forEach(character => {
+          character.hunger = Math.max(0, Math.min(100, character.hunger + 14 - (hasCanteen ? 24 : 0)));
+          character.hygiene = Math.max(0, Math.min(100, character.hygiene - 10 + (hasShowers ? 20 : 0)));
+          character.energy = Math.max(0, Math.min(100, character.energy - (character.working ? 14 : 7) + (hasYard ? 5 : 0)));
+          const moodChange = (hasYard ? 3 : 0) - (character.hunger > 65 ? 6 : 0) - (character.hygiene < 30 ? 4 : 0);
+          character.mood = Math.max(0, Math.min(100, character.mood + moodChange));
+          character.health = Math.max(0, Math.min(100, character.health + (hasInfirmary ? 2 : 0) - (character.hunger > 85 || character.hygiene < 15 ? 4 : 0)));
+        });
+        const { income, upkeep, workIncome } = dailyEconomy();
+        cash += income - upkeep;
+        msg(`Fine giornata: +€${income} entrate${workIncome ? ` (inclusi €${workIncome} dal lavoro)` : ''}, -€${upkeep} spese.`);
+        const averageMood = inmates.length ? inmates.reduce((sum, character) => sum + character.mood, 0) / inmates.length : 70;
+        const averageHunger = inmates.length ? inmates.reduce((sum, character) => sum + character.hunger, 0) / inmates.length : 0;
+        const previousReputation = reputation;
+        reputation = Math.max(0, reputation + (averageMood >= 55 && averageHunger <= 55 ? 3 : -1));
+        if (previousReputation < unlockAt.showers && reputation >= unlockAt.showers) msg('Nuovo edificio sbloccato: Docce!');
+        if (previousReputation < unlockAt.workshop && reputation >= unlockAt.workshop) msg('Nuovo edificio sbloccato: Officina!');
+        const lowMorale = inmates.filter(character => character.mood < 35 || character.hunger > 75 || character.hygiene < 20).length;
+        if (prisoners > guards * 5 && Math.random() < Math.min(.6, .22 + lowMorale * .04)) {
+          msg('Tensione alta: servono più guardie e maggiore attenzione al benessere!');
+          cash = Math.max(0, cash - 250);
+        }
+        if (prisoners > 0 && !hasCanteen) {
+          msg('Attenzione: manca una mensa. La fame e la tensione stanno aumentando.');
+        }
+        update();
+        save(false);
+      }, 1000);
+      window.addEventListener('resize', () => {
+        dims();
+        render();
+      });
+      syncCharacters();
+      dims();
+      update();
+      render();
+      let lastFrame = performance.now();
+      let lastRender = 0;
+      function animate(now) {
+        animationFrame = 0;
+        const delta = Math.min(0.05, (now - lastFrame) / 1000);
+        lastFrame = now;
+        if (paused) return;
+        const moved = moveWalkers(delta * gameSpeed);
+        if (moved && now - lastRender >= 1000 / 30) {
+          render();
+          lastRender = now;
+        }
+        animationFrame = requestAnimationFrame(animate);
+      }
+      function stopAnimation() {
+        if (!animationFrame) return;
+        cancelAnimationFrame(animationFrame);
+        animationFrame = 0;
+      }
+      function startAnimation() {
+        if (paused || animationFrame) return;
+        lastFrame = performance.now();
+        animationFrame = requestAnimationFrame(animate);
+      }
+      startAnimation();
+    })();
+  </script>
+</body>
+</html>
