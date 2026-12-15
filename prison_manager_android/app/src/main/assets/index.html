@@ -410,6 +410,7 @@
       font-size: 12px;
       line-height: 1.65;
     }
+    .situation-log div + div { margin-top: 8px; padding-top: 8px; border-top: 1px solid #40594a; }
     .situation-progress {
       margin: 12px 0 0;
       color: var(--muted);
@@ -431,6 +432,12 @@
       .situation-menu { padding: 8px; }
       .situation-panel { max-height: 94dvh; }
       .situation-content { max-height: calc(94dvh - 64px); }
+      .view-controls { gap: 3px; padding: 3px; }
+      .view-controls button { min-width: 28px; min-height: 30px; padding: 3px; }
+      .view-controls #rotateView { font-size: 0; }
+      .view-controls #rotateView::after { content: "↻"; font-size: 16px; }
+      .zoom-level { min-width: 35px; }
+      .speed-controls { top: 55px; right: auto; left: 10px; }
     }
     @media (max-width: 480px) {
       .character-menu { padding: 8px; }
@@ -548,15 +555,15 @@
       <div class="situation-content">
         <div class="economy-grid">
           <div class="economy-card">
-            <span>Entrate giornaliere</span>
+            <span>Entrate giornaliere previste</span>
             <strong id="situationIncome">€0</strong>
           </div>
           <div class="economy-card">
-            <span>Spese giornaliere</span>
+            <span>Spese giornaliere previste</span>
             <strong id="situationExpenses">€0</strong>
           </div>
           <div class="economy-card" id="situationNetCard">
-            <span>Bilancio netto</span>
+            <span>Bilancio netto previsto</span>
             <strong id="situationNet">€0</strong>
           </div>
         </div>
@@ -595,8 +602,6 @@
       let activeCharacterTab = 'prisoner';
       let selectedCharacterId = null;
       let feed = ['Carcere appena fondato. Costruisci le prime celle.'];
-      let lastIncome = 0;
-      let lastUpkeep = 0;
       let gameSpeed = 1;
       const costs = { cell: 1200, canteen: 2000, yard: 1500, infirmary: 2500, guard: 1000, showers: 1800, workshop: 3000 };
       const labels = { cell: 'Cella', canteen: 'Mensa', yard: 'Cortile', infirmary: 'Infermeria', guard: 'Blocco guardie', showers: 'Docce', workshop: 'Officina' };
@@ -668,9 +673,10 @@
       function renderFeed() {
         const log = document.getElementById('log');
         log.replaceChildren();
-        feed.forEach((line, index) => {
-          if (index) log.appendChild(document.createElement('br'));
-          log.appendChild(document.createTextNode(line));
+        feed.forEach(line => {
+          const entry = document.createElement('div');
+          entry.textContent = line;
+          log.appendChild(entry);
         });
       }
 
@@ -716,10 +722,19 @@
         renderSituation();
       }
 
+      function dailyEconomy() {
+        const buildings = grid.flat();
+        const workIncome = inmates.filter(character => character.working).length * 15;
+        const income = prisoners * 65 + workIncome;
+        const upkeep = guards * 45 + prisoners * 12 + (buildings.includes('showers') ? 20 : 0) + (buildings.includes('workshop') ? 35 : 0);
+        return { income, upkeep, workIncome };
+      }
+
       function renderSituation() {
-        const net = lastIncome - lastUpkeep;
-        document.getElementById('situationIncome').textContent = '€' + lastIncome.toLocaleString('it-IT');
-        document.getElementById('situationExpenses').textContent = '€' + lastUpkeep.toLocaleString('it-IT');
+        const { income, upkeep } = dailyEconomy();
+        const net = income - upkeep;
+        document.getElementById('situationIncome').textContent = '€' + income.toLocaleString('it-IT');
+        document.getElementById('situationExpenses').textContent = '€' + upkeep.toLocaleString('it-IT');
         document.getElementById('situationNet').textContent = (net >= 0 ? '+' : '-') + '€' + Math.abs(net).toLocaleString('it-IT');
         document.getElementById('situationNetCard').classList.toggle('negative', net < 0);
         document.getElementById('situationCash').textContent = '€' + cash.toLocaleString('it-IT');
@@ -781,7 +796,6 @@
         const speeds = [0.5, 1, 2, 4];
         const index = speeds.indexOf(gameSpeed);
         gameSpeed = speeds[Math.max(0, Math.min(speeds.length - 1, index + direction))];
-        tick = 0;
         update();
         toast(`Velocità del gioco: ${gameSpeed.toLocaleString('it-IT')}×`);
       }
@@ -1616,10 +1630,9 @@
       });
       setInterval(() => {
         if (paused) return;
-        tick++;
-        const dayLength = Math.max(3, Math.round(12 / gameSpeed));
-        if (tick < dayLength) return;
-        tick = 0;
+        tick += gameSpeed;
+        if (tick < 12) return;
+        tick -= 12;
         day++;
         const hasCanteen = grid.flat().includes('canteen');
         const hasYard = grid.flat().includes('yard');
@@ -1633,11 +1646,7 @@
           character.mood = Math.max(0, Math.min(100, character.mood + moodChange));
           character.health = Math.max(0, Math.min(100, character.health + (hasInfirmary ? 2 : 0) - (character.hunger > 85 || character.hygiene < 15 ? 4 : 0)));
         });
-        const workIncome = inmates.filter(character => character.working).length * 15;
-        const income = prisoners * 65 + workIncome;
-        const upkeep = guards * 45 + prisoners * 15 + (hasShowers ? 20 : 0) + (grid.flat().includes('workshop') ? 35 : 0);
-        lastIncome = income;
-        lastUpkeep = upkeep;
+        const { income, upkeep, workIncome } = dailyEconomy();
         cash += income - upkeep;
         msg(`Fine giornata: +€${income} entrate${workIncome ? ` (inclusi €${workIncome} dal lavoro)` : ''}, -€${upkeep} spese.`);
         const averageMood = inmates.length ? inmates.reduce((sum, character) => sum + character.mood, 0) / inmates.length : 70;
@@ -1672,7 +1681,7 @@
         const delta = Math.min(0.05, (now - lastFrame) / 1000);
         lastFrame = now;
         if (paused) return;
-        const moved = moveWalkers(delta);
+        const moved = moveWalkers(delta * gameSpeed);
         if (moved && now - lastRender >= 1000 / 30) {
           render();
           lastRender = now;

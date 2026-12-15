@@ -2,7 +2,7 @@
 
 Gioco gestionale offline in italiano, con visuale isometrica 3D disegnata su canvas, edifici volumetrici, recinzione e personaggi animati. Ruota la visuale con il pulsante dedicato o con `R`, regola lo zoom con i pulsanti o con `+`/`-` e scegli la velocità con i controlli `-`/`+` nella barra in alto. Tocca una casella per costruire. I personaggi seguono routine legate ai loro bisogni e alle strutture disponibili; puoi seguirne attività e benessere dal menu Personaggi.
 
-La **Situazione** apre una finestra separata con cassa, detenuti, guardie, fama, entrate, spese e bilancio giornaliero. Il pulsante SALVA è stato rimosso dal footer perché il salvataggio è già disponibile nel menu pausa. Ogni detenuto produce ora €65 al giorno e genera costi di gestione riducibili costruendo strutture e migliorando il benessere. Costruisci celle, mensa, cortile e infermeria; aumenta la fama per sbloccare docce e officina.
+La **Situazione** apre una finestra separata con cassa, detenuti, guardie, fama e bilancio giornaliero previsto, esclusi eventi imprevisti e azioni dei personaggi. Il pulsante SALVA è stato rimosso dal footer perché il salvataggio è già disponibile nel menu pausa. Ogni detenuto produce ora €65 al giorno, a fronte di €12 di spese giornaliere. Costruisci celle, mensa, cortile e infermeria; aumenta la fama per sbloccare docce e officina.
 
 Per consentire gli aggiornamenti degli APK prodotti da GitHub Actions, genera un keystore di test con alias `prisonmanager-test` usando `keytool -genkeypair -keystore prisonmanager-test.keystore -alias prisonmanager-test -keyalg RSA -keysize 2048 -validity 10000`, poi codificalo in Base64 (`base64 -w 0 prisonmanager-test.keystore` su Linux). Aggiungi il risultato e la password scelta come secrets `ANDROID_SIGNING_KEY_BASE64` e `ANDROID_SIGNING_KEY_PASSWORD` in **Settings → Secrets and variables → Actions**. La password deve essere la stessa per keystore e chiave; non aggiungere il keystore al repository. Senza entrambi i secrets la build usa la firma debug temporanea del runner e Android richiederà di disinstallare la vecchia app prima di installare un nuovo APK.
 
@@ -10,7 +10,7 @@ Per consentire gli aggiornamenti degli APK prodotti da GitHub Actions, genera un
 
 Il progetto include una GitHub Action che compila automaticamente l'APK di debug su un runner Android-ready.
 
-Per provare subito la versione aggiornata, scarica [Prison Manager v0.4.0 APK](https://raw.githubusercontent.com/lucapaduano/Prison/copilot/prison-manager-upgrades/prison_manager_android/downloads/PrisonManager-v0.4.0.apk). Su Android potrebbe essere necessario autorizzare l'installazione da questa sorgente.
+Per provare subito la versione aggiornata, scarica [Prison Manager v0.5.0 APK](https://raw.githubusercontent.com/lucapaduano/Prison/copilot/prison-manager-v0.5/prison_manager_android/downloads/PrisonManager-v0.5.0.apk). Su Android potrebbe essere necessario autorizzare l'installazione da questa sorgente.
 
 1. Crea un repository GitHub e carica il contenuto di questa cartella.
 2. Apri la scheda **Actions** del repository.
