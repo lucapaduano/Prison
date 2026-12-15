@@ -32,7 +32,9 @@ test("i giorni soli superano 200 livelli e mostrano tutte le varianti", () => {
     "Ospita 4 detenuti", "Ospita 8 detenuti", "Disponi di 4 guardie",
     "Distribuisci 8 pasti", "Effettua 2 cure", "Guadagna €120 con il lavoro",
     "Raggiungi €20.000 in cassa", "Raggiungi 25 di fama",
-    "Ospita 12 detenuti", "Distribuisci 12 pasti"
+    "Ospita 12 detenuti", "Distribuisci 12 pasti",
+    "Costruisci la biblioteca", "Costruisci il centro formazione",
+    "Guadagna €300 con il lavoro", "Raggiungi 40 di fama"
   ].sort());
 });
 
@@ -41,11 +43,15 @@ test("le nuove varianti si completano con soglie raggiungibili", () => {
     ["prisoners", 4, false], ["prisoners", 8, false], ["guards", 4, false],
     ["meals", 8, true], ["treatments", 2, true], ["workIncome", 120, true],
     ["cash", 20000, false], ["reputation", 25, false],
-    ["prisoners", 12, false], ["meals", 12, true]
+    ["prisoners", 12, false], ["meals", 12, true],
+    ["library", 1, false], ["training", 1, false],
+    ["workIncome", 300, true], ["reputation", 40, false]
   ];
   cases.forEach(([metric, target, cumulative], index) => {
     const progress = create({
-      version: 2, level: index + 7, xp: 0, lastDay: 0, days: 0, progress: [0, 0]
+      version: index >= 10 ? 3 : 2,
+      poolSize: index >= 10 ? 20 : 16,
+      level: index + 7, xp: 0, lastDay: 0, days: 0, progress: [0, 0]
     });
     const objective = progress.getStatus().objectives[1];
     assert.equal(objective.target, target);
@@ -132,6 +138,18 @@ test("migra gli obiettivi v1 in corso senza duplicare ricompense", () => {
   assert.equal(progress.getStatus().level, 6);
   assert.equal(progress.getStatus().objectives[2].text, "Ospita 8 detenuti");
   assert.deepEqual(plain(create(plain(progress.toJSON())).getStatus()), plain(progress.getStatus()));
+});
+
+test("mantiene gli obiettivi dei salvataggi v0.7 fino al livello successivo", () => {
+  const progress = create({
+    version: 2, level: 17, xp: 75, lastDay: 1, days: 0, progress: [2, 0]
+  });
+  assert.equal(progress.getStatus().objectives[1].text, "Distribuisci 4 pasti");
+  assert.equal(progress.getStatus().objectives[1].progress, 2);
+  assert.equal(progress.completeDay({ day: 2, meals: 2 }).reward, 80);
+  assert.equal(progress.getStatus().level, 18);
+  assert.equal(progress.getStatus().objectives[1].text, "Costruisci il centro formazione");
+  assert.equal(progress.toJSON().poolSize, 20);
 });
 
 test("salvataggi vecchi, valori non finiti e giorni invalidi non alterano lo stato", () => {

@@ -3,6 +3,9 @@
 
   var current = null;
   var volume = 0.8;
+  var melodyNotes = [523.25, 587.33, 659.25, 783.99, 698.46, 659.25, 587.33, 523.25,
+    392, 523.25, 659.25, 587.33, 523.25, 493.88, 392, 523.25];
+  var bassNotes = [130.81, 174.61, 196, 146.83];
 
   function throwErrors(errors) {
     if (errors.length === 1) throw errors[0];
@@ -18,6 +21,10 @@
     session.disposed = true;
     session.cancel();
     var errors = [];
+    if (session.interval !== null) {
+      try { window.clearInterval(session.interval); } catch (error) { errors.push(error); }
+      session.interval = null;
+    }
     session.nodes.forEach(function (node) {
       if (typeof node.stop === "function") {
         try { node.stop(); } catch (error) {
@@ -63,7 +70,8 @@
       started: [],
       disposed: false,
       starting: null,
-      cancel: null
+      cancel: null,
+      interval: null
     };
     session.cancelled = new Promise(function (resolve) {
       session.cancel = resolve;
@@ -87,35 +95,61 @@
 
       var master = keep(context.createGain());
       master.gain.setValueAtTime(0, context.currentTime);
-      master.gain.linearRampToValueAtTime(0.16, context.currentTime + 2);
+      master.gain.linearRampToValueAtTime(0.28, context.currentTime + 2);
       master.connect(output);
 
-      var breath = keep(context.createGain());
-      breath.gain.value = 0.65;
-      breath.connect(master);
+      var melodyGain = keep(context.createGain());
+      melodyGain.gain.value = 0;
+      melodyGain.connect(master);
+      var melody = keep(context.createOscillator());
+      melody.type = "sine";
+      melody.frequency.value = melodyNotes[0];
+      melody.connect(melodyGain);
+      startOscillator(melody);
 
-      var slow = keep(context.createOscillator());
-      var depth = keep(context.createGain());
-      slow.frequency.value = 0.07;
-      depth.gain.value = 0.12;
-      slow.connect(depth);
-      depth.connect(breath.gain);
-      startOscillator(slow);
-
-      [440, 554.37, 659.25].forEach(function (frequency, index) {
-        var oscillator = keep(context.createOscillator());
-        var voice = keep(context.createGain());
-        oscillator.type = "sine";
-        oscillator.frequency.value = frequency;
-        voice.gain.value = [0.34, 0.20, 0.14][index];
-        oscillator.connect(voice);
-        voice.connect(breath);
-        startOscillator(oscillator);
-      });
+      var bassGain = keep(context.createGain());
+      bassGain.gain.value = 0;
+      bassGain.connect(master);
+      var bass = keep(context.createOscillator());
+      bass.type = "sine";
+      bass.frequency.value = bassNotes[0];
+      bass.connect(bassGain);
+      startOscillator(bass);
+      session.melody = melody;
+      session.melodyGain = melodyGain;
+      session.bass = bass;
+      session.bassGain = bassGain;
       return session;
     } catch (error) {
       return { failed: true, error: error, disposal: dispose(session) };
     }
+  }
+
+  function startMelody(session) {
+    if (session.interval !== null) return;
+    var step = 0;
+    function playNote() {
+      if (session.disposed || session.context.state !== "running") return;
+      var now = session.context.currentTime;
+      session.melody.frequency.cancelScheduledValues(now);
+      session.melody.frequency.setTargetAtTime(melodyNotes[step % melodyNotes.length], now, 0.015);
+      session.melodyGain.gain.cancelScheduledValues(now);
+      session.melodyGain.gain.setValueAtTime(0, now);
+      session.melodyGain.gain.linearRampToValueAtTime(0.42, now + 0.035);
+      session.melodyGain.gain.setValueAtTime(0.42, now + 0.26);
+      session.melodyGain.gain.linearRampToValueAtTime(0, now + 0.39);
+      if (step % 4 === 0) {
+        session.bass.frequency.cancelScheduledValues(now);
+        session.bass.frequency.setTargetAtTime(bassNotes[(step / 4) % bassNotes.length], now, 0.04);
+        session.bassGain.gain.cancelScheduledValues(now);
+        session.bassGain.gain.setValueAtTime(0, now);
+        session.bassGain.gain.linearRampToValueAtTime(0.16, now + 0.08);
+        session.bassGain.gain.linearRampToValueAtTime(0, now + 1.65);
+      }
+      step++;
+    }
+    playNote();
+    session.interval = window.setInterval(playNote, 480);
   }
 
   async function start() {
@@ -137,6 +171,7 @@
         ]);
         if (!resumed || session.disposed) throw new Error("Avvio audio annullato");
         if (session.context.state !== "running") throw new Error("Impossibile avviare l'audio");
+        startMelody(session);
       } catch (error) {
         if (current === session) current = null;
         await failAfterCleanup(error, dispose(session));

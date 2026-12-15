@@ -169,6 +169,6 @@ test('il volume regolato viene applicato e salvato separatamente', async () => {
     results.textContent = lines.join('\n');
   }
   results.textContent += `\n\n${tests.length - failures}/${tests.length} test superati`;
-  document.title = failures ? 'FAIL — test routine v0.7' : 'PASS — test routine v0.7';
+  document.title = failures ? 'FAIL — test routine v0.8' : 'PASS — test routine v0.8';
   document.body.dataset.testResult = failures ? 'fail' : 'pass';
 })();

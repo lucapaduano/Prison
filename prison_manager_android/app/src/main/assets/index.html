@@ -516,6 +516,8 @@
         <button class="btn" data-build="guard">♜ Guardia <small>€ 1.000</small></button>
         <button class="btn" data-build="showers" disabled>🚿 Docce <small>€ 1.800 · 🔒 10 fama</small></button>
         <button class="btn" data-build="workshop" disabled>⚒ Officina <small>€ 3.000 · 🔒 25 fama</small></button>
+        <button class="btn" data-build="library" disabled>📚 Biblioteca <small>€ 3.500 · 🔒 livello 3 · umore detenuti +2/giorno</small></button>
+        <button class="btn" data-build="training" disabled>🎓 Centro formazione <small>€ 5.000 · 🔒 livello 5 · lavoro +€5 per operaio</small></button>
         <div class="section">Gestione</div>
         <button class="btn" id="hire">＋ Assumi guardia <small>€ 800</small></button>
         <button class="btn" id="intake">＋ Accetta detenuti <small>+4 / € 600</small></button>
@@ -527,7 +529,7 @@
     </main>
     <footer class="bottom">
       <span id="status">Selezionato: Cella</span>
-      <span>Prison Manager · v0.7</span>
+      <span>Prison Manager · v0.8</span>
     </footer>
   </div>
 
@@ -611,6 +613,7 @@
         </div>
         <p class="situation-progress">La giornata dura 60 secondi a velocità 1×. I bisogni generano una routine se strutture e fondi lo consentono; pasti (€35) e cure (€100) si pagano all'arrivo.</p>
         <p class="situation-progress">Sulla mappa: punto rosso = bisogno urgente; trattino chiaro = guardia fuori turno. Movimenti, pause e servizi seguono la velocità di gioco.</p>
+        <p class="situation-progress">Biblioteca: +2 umore ai detenuti a fine giornata, €25 al giorno. Centro formazione: lavoro fino a €20 per lavoratore idoneo con officina, €40 al giorno. La manutenzione è dovuta per ogni edificio; i bonus non si cumulano.</p>
         <p class="situation-progress" id="progressHint">Tocca una casella libera per costruire.</p>
         <div class="situation-log" id="log">Carcere appena fondato. Costruisci le prime celle.</div>
       </div>
@@ -665,9 +668,11 @@
       let progress = window.PrisonProgress.create();
       let dailyMeals = 0;
       let dailyTreatments = 0;
-      const costs = { cell: 1200, canteen: 2000, yard: 1500, infirmary: 2500, guard: 1000, showers: 1800, workshop: 3000 };
-      const labels = { cell: 'Cella', canteen: 'Mensa', yard: 'Cortile', infirmary: 'Infermeria', guard: 'Blocco guardie', showers: 'Docce', workshop: 'Officina' };
+      const costs = { cell: 1200, canteen: 2000, yard: 1500, infirmary: 2500, guard: 1000, showers: 1800, workshop: 3000, library: 3500, training: 5000 };
+      const labels = { cell: 'Cella', canteen: 'Mensa', yard: 'Cortile', infirmary: 'Infermeria', guard: 'Blocco guardie', showers: 'Docce', workshop: 'Officina', library: 'Biblioteca', training: 'Centro formazione' };
       const unlockAt = { showers: 10, workshop: 25 };
+      const unlockLevel = { library: 3, training: 5 };
+      const buildEffects = { library: 'umore detenuti +2/giorno', training: 'lavoro +€5 per operaio' };
       const personalities = ['Socievole', 'Riflessivo', 'Determinato', 'Paziente', 'Riservato', 'Ottimista'];
       let scale = 1;
       let ox = 0;
@@ -894,15 +899,23 @@
         document.querySelectorAll('[data-build]').forEach(button => {
           const type = button.dataset.build;
           const threshold = unlockAt[type];
-          button.disabled = Number.isFinite(threshold) && reputation < threshold;
+          const levelThreshold = unlockLevel[type];
+          const level = progress.getStatus().level;
+          button.disabled = (Number.isFinite(threshold) && reputation < threshold) ||
+            (Number.isFinite(levelThreshold) && level < levelThreshold);
           const price = button.querySelector('small');
-          price.textContent = Number.isFinite(threshold) && reputation < threshold
-            ? `€ ${costs[type].toLocaleString('it-IT')} · 🔒 ${threshold} fama`
-            : `€ ${costs[type].toLocaleString('it-IT')}`;
+          price.textContent = `€ ${costs[type].toLocaleString('it-IT')}` +
+            (button.disabled ? ` · 🔒 ${levelThreshold ? `livello ${levelThreshold}` : `${threshold} fama`}` : '') +
+            (buildEffects[type] ? ` · ${buildEffects[type]}` : '');
         });
         const nextBuilding = Object.keys(unlockAt).find(type => reputation < unlockAt[type]);
-        document.getElementById('progressHint').textContent = nextBuilding
-          ? `Prossimo sblocco: ${labels[nextBuilding]} a ${unlockAt[nextBuilding]} fama (${reputation}/${unlockAt[nextBuilding]}).`
+        const level = progress.getStatus().level;
+        const nextLevelBuilding = Object.keys(unlockLevel).find(type => level < unlockLevel[type]);
+        const hints = [];
+        if (nextBuilding) hints.push(`${labels[nextBuilding]} a ${unlockAt[nextBuilding]} fama (${reputation}/${unlockAt[nextBuilding]})`);
+        if (nextLevelBuilding) hints.push(`${labels[nextLevelBuilding]} al livello ${unlockLevel[nextLevelBuilding]} (livello ${level})`);
+        document.getElementById('progressHint').textContent = hints.length
+          ? `Prossimi sblocchi: ${hints.join('; ')}.`
           : 'Tutti gli edifici sono sbloccati: continua a migliorare il benessere del carcere.';
         document.getElementById('pauseSummary').textContent = `Giorno ${day} · €${cash.toLocaleString('it-IT')} · Fama ${reputation}`;
         updateSpeedControls();
@@ -913,9 +926,10 @@
 
       function dailyEconomy() {
         const buildings = grid.flat();
-        const workIncome = buildings.includes('workshop') ? inmates.filter(canWork).length * 15 : 0;
+        const workIncome = buildings.includes('workshop') ? inmates.filter(canWork).length * (buildings.includes('training') ? 20 : 15) : 0;
         const income = prisoners * (65 + (progress.getStatus().level - 1) * 5) + workIncome;
-        const upkeep = guards * 45 + prisoners * 12 + (buildings.includes('showers') ? 20 : 0) + (buildings.includes('workshop') ? 35 : 0);
+        const upkeep = guards * 45 + prisoners * 12 + (buildings.includes('showers') ? 20 : 0) + (buildings.includes('workshop') ? 35 : 0) +
+          buildings.filter(type => type === 'library').length * 25 + buildings.filter(type => type === 'training').length * 40;
         return { income, upkeep, workIncome };
       }
 
@@ -1122,7 +1136,9 @@
           infirmary: { right: '#75877d', front: '#a3b2a1', top: '#d4d7bf', roof: '#bcc8b5', glass: '#31545a' },
           guard: { right: '#536777', front: '#71879a', top: '#99aab3', roof: '#475c68', glass: '#1e3c48' },
           showers: { right: '#5d8a90', front: '#7fb0b4', top: '#a4d0cb', roof: '#54818a', glass: '#244c54' },
-          workshop: { right: '#806147', front: '#a27a50', top: '#c4935d', roof: '#594a3e', glass: '#304448' }
+          workshop: { right: '#806147', front: '#a27a50', top: '#c4935d', roof: '#594a3e', glass: '#304448' },
+          library: { right: '#735b80', front: '#957ca2', top: '#b59fbd', roof: '#59446b', glass: '#304448' },
+          training: { right: '#567b62', front: '#79a183', top: '#a2c6a5', roof: '#375e4d', glass: '#304448' }
         };
         const palette = palettes[type];
         const radius = type === 'guard' ? 0.3 : 0.35;
@@ -1183,6 +1199,15 @@
         } else if (type === 'workshop') {
           drawBox(x1 - 0.19, y0 + 0.08, x1 - 0.08, y0 + 0.19, roofZ, roofZ + 0.42,
             { right: '#55463b', front: '#79624a', top: '#a08a6b' });
+        } else if (type === 'library') {
+          for (const offset of [-0.12, 0, 0.12]) {
+            drawBox(x + offset - 0.04, y - 0.14, x + offset + 0.04, y + 0.14, roofZ, roofZ + 0.09,
+              { right: '#a9854c', front: '#d1b476', top: '#eee0ac' });
+          }
+        } else if (type === 'training') {
+          drawBox(x - 0.18, y - 0.15, x + 0.18, y + 0.15, roofZ, roofZ + 0.08,
+            { right: '#294c3c', front: '#3e7054', top: '#c1d9a8' });
+          worldLine([x - 0.13, y, roofZ + 0.09], [x + 0.13, y, roofZ + 0.09], '#40654a', Math.max(1, scale));
         } else if (type === 'canteen') {
           drawBox(x - 0.13, y - 0.12, x + 0.13, y + 0.12, roofZ, roofZ + 0.11,
             { right: '#765f42', front: '#947a50', top: '#4d5b4b' });
@@ -1722,7 +1747,7 @@
           }
           character.working = !character.working;
           const message = character.working
-            ? `${character.name} è assegnato alla manutenzione (fino a €15 al giorno).`
+            ? `${character.name} è assegnato alla manutenzione (fino a €${findBuilding('training') ? 20 : 15} al giorno).`
             : `${character.name} è stato rimosso dal turno di manutenzione.`;
           changeCharacter(character, { working: character.working }, message);
           return;
@@ -1896,7 +1921,7 @@
         note.className = 'character-note';
         if (activeCharacterTab === 'prisoner') {
           note.textContent = character.working
-            ? `Manutenzione assegnata: ${canWork(character) && findBuilding('workshop') ? 'pronto (+€15 al giorno)' : 'sospesa per bisogni o officina assente'}. Il lavoro consuma energia.`
+            ? `Manutenzione assegnata: ${canWork(character) && findBuilding('workshop') ? `pronto (+€${findBuilding('training') ? 20 : 15} al giorno)` : 'sospesa per bisogni o officina assente'}. Il lavoro consuma energia.`
             : 'Pasti, docce, riposo e cure sono automatici quando necessari e disponibili. L’officina permette di assegnare lavoro.';
         } else {
           note.textContent = character.onDuty
@@ -2044,6 +2069,8 @@
         const hasShowers = !!findBuilding('showers');
         const hasInfirmary = !!findBuilding('infirmary');
         const hasWorkshop = !!findBuilding('workshop');
+        const hasLibrary = !!findBuilding('library');
+        const hasTraining = !!findBuilding('training');
         const people = [...inmates, ...staff];
         const workers = new Set(hasWorkshop ? inmates.filter(canWork) : []);
         const activeGuards = new Set(staff.filter(canGuard));
@@ -2064,7 +2091,7 @@
           if (hasShowers && character.hygiene < 55) queueService(character, 'shower');
           const restBuilding = character.type === 'guard' ? 'guard' : 'cell';
           if (character.energy < 45 && findBuilding(restBuilding)) queueService(character, 'rest');
-          const moodChange = (hasYard ? 3 : 0) - (character.hunger > 65 ? 6 : 0) - (character.hygiene < 30 ? 4 : 0) - (character.energy < 25 ? 3 : 0);
+          const moodChange = (hasYard ? 3 : 0) + (hasLibrary && character.type === 'prisoner' ? 2 : 0) - (character.hunger > 65 ? 6 : 0) - (character.hygiene < 30 ? 4 : 0) - (character.energy < 25 ? 3 : 0);
           character.mood = Math.max(0, Math.min(100, character.mood + moodChange));
           character.health = Math.max(0, Math.min(100, character.health - (character.hunger > 85 || character.hygiene < 15 ? 4 : 0)));
           if (!character.routine.length) startRoutine(character);
@@ -2081,9 +2108,11 @@
           msg('Tensione alta: servono più guardie e maggiore attenzione al benessere!');
           cash = Math.max(0, cash - 250);
         }
+        const previousLevel = progress.getStatus().level;
         const completion = progress.completeDay({
           day: day - 1, prisoners, guards, cash, reputation,
-          meals: dailyMeals, treatments: dailyTreatments, workIncome
+          meals: dailyMeals, treatments: dailyTreatments, workIncome,
+          library: Number(hasLibrary), training: Number(hasTraining)
         });
         dailyMeals = 0;
         dailyTreatments = 0;
@@ -2091,6 +2120,12 @@
         if (completion.completed.length) {
           msg(`Obiettivo completato: ${completion.completed.join(', ')}. Premio €${completion.reward}.`);
         }
+        const currentLevel = progress.getStatus().level;
+        Object.keys(unlockLevel).forEach(type => {
+          if (previousLevel < unlockLevel[type] && currentLevel >= unlockLevel[type]) {
+            msg(`Nuovo edificio sbloccato: ${labels[type]}!`);
+          }
+        });
         update();
         save(false);
       }
