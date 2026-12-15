@@ -1,6 +1,6 @@
-# Prison Manager (Android) — prototipo 0.1
+# Prison Manager (Android) — prototipo 0.2
 
-Gioco gestionale offline in italiano, con visuale isometrica 2D. Include costruzione di celle, mensa, cortile, infermeria e blocco guardie; assunzioni, accoglienza detenuti, economia giornaliera e salvataggio locale.
+Gioco gestionale offline in italiano, con visuale isometrica 2D. Include costruzione di celle, mensa, cortile, infermeria e blocco guardie; assunzioni, accoglienza detenuti, economia giornaliera e salvataggio locale. Il menu **Personaggi** permette di gestire detenuti e guardie, fare colloqui, offrire assistenza medica e assegnare ai detenuti turni di manutenzione retribuiti.
 
 ## Creazione dell'APK
 
