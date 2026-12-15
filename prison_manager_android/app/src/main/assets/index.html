@@ -44,8 +44,20 @@
     .main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 205px; }
     .world {
       position: relative;
+      isolation: isolate;
       overflow: hidden;
-      background: radial-gradient(ellipse at center, #405b49, #20352a 70%);
+      background:
+        radial-gradient(ellipse at 48% 42%, #526d52 0, #354f3e 48%, #1b3026 100%);
+    }
+    .world::after {
+      position: absolute;
+      z-index: 1;
+      inset: 0;
+      border: 1px solid #ffffff0a;
+      background: linear-gradient(180deg, #15251a08, #0b171b30);
+      box-shadow: inset 0 0 80px #0b171b35;
+      content: "";
+      pointer-events: none;
     }
     canvas { display: block; width: 100%; height: 100%; }
     .side {
@@ -214,6 +226,38 @@
       box-shadow: 0 18px 60px #0009;
       text-align: center;
     }
+    .restart-confirm[hidden] { display: none; }
+    .restart-confirm {
+      position: fixed;
+      z-index: 7;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      padding: 16px;
+      background: #0b1410dd;
+    }
+    .restart-panel {
+      width: min(390px, 100%);
+      padding: 24px;
+      border: 1px solid #8a694d;
+      border-radius: 16px;
+      background: linear-gradient(150deg, #3c4639, #1d2c24);
+      box-shadow: 0 18px 60px #0009;
+      text-align: center;
+    }
+    .restart-panel h2 { margin: 0 0 8px; color: var(--gold); font-size: 22px; }
+    .restart-panel p { margin: 0 0 18px; color: var(--muted); line-height: 1.5; }
+    .restart-actions { display: flex; justify-content: center; flex-wrap: wrap; gap: 9px; }
+    .restart-actions button {
+      padding: 10px 13px;
+      border: 1px solid #526b5a;
+      border-radius: 8px;
+      background: var(--panel2);
+      color: var(--text);
+      font: inherit;
+      font-weight: 700;
+    }
+    .restart-actions .danger { border-color: #b66b59; background: #70443d; }
     .pause-panel h2 { margin: 0 0 5px; color: var(--gold); font-size: 26px; }
     .pause-panel p { margin: 0 0 18px; color: var(--muted); }
     .pause-actions { display: grid; gap: 9px; }
@@ -305,6 +349,18 @@
         <button class="primary" id="resumeGame">▶ Riprendi</button>
         <button id="pauseSave">💾 Salva partita</button>
         <button id="pausePeople">☷ Gestisci personaggi</button>
+        <button id="restartGame">↻ Ricomincia partita</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="restart-confirm" id="restartConfirm" role="dialog" aria-modal="true" aria-labelledby="restartTitle" hidden>
+    <div class="restart-panel">
+      <h2 id="restartTitle">Ricominciare la partita?</h2>
+      <p>I progressi salvati verranno sovrascritti con una nuova partita.</p>
+      <div class="restart-actions">
+        <button id="cancelRestart">Annulla</button>
+        <button class="danger" id="confirmRestart">Ricomincia</button>
       </div>
     </div>
   </section>
@@ -468,13 +524,17 @@
         canvas.width = Math.round(rect.width * ratio);
         canvas.height = Math.round(rect.height * ratio);
         ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-        scale = Math.min(rect.width / (N * 62), rect.height / (N * 34)) * 0.9;
+        scale = Math.min(rect.width / (N * 62), rect.height / (N * 36)) * 0.9;
         ox = rect.width / 2;
-        oy = rect.height * 0.18;
+        oy = rect.height * 0.19;
       }
 
       function pos(x, y) {
         return [ox + (x - y) * 31 * scale, oy + (x + y) * 17 * scale];
+      }
+
+      function project(x, y, z = 0) {
+        return [ox + (x - y) * 31 * scale, oy + (x + y) * 17 * scale - z * 16 * scale];
       }
 
       function poly(points, fill, stroke = '#1c3025') {
@@ -488,49 +548,225 @@
         ctx.stroke();
       }
 
+      function worldPoly(points, fill, stroke = '#263d30') {
+        poly(points.map(point => project(point[0], point[1], point[2])), fill, stroke);
+      }
+
+      function worldLine(from, to, color, width = 1) {
+        ctx.beginPath();
+        ctx.moveTo(...project(from[0], from[1], from[2]));
+        ctx.lineTo(...project(to[0], to[1], to[2]));
+        ctx.strokeStyle = color;
+        ctx.lineWidth = width;
+        ctx.stroke();
+      }
+
       function drawTile(x, y, type) {
         const [cx, cy] = pos(x, y);
         const w = 31 * scale;
         const h = 17 * scale;
-        poly([[cx, cy - h], [cx + w, cy], [cx, cy + h], [cx - w, cy]], '#6b8c68', '#34543d');
-        if (type === 'empty') return;
-        const colors = { cell: '#b98c67', canteen: '#c8ad63', yard: '#78a96c', infirmary: '#a7b9b1', guard: '#7e94a9', showers: '#90c5d4', workshop: '#bc8b5a' };
-        poly([[cx, cy - h - 12 * scale], [cx + w, cy - 12 * scale], [cx, cy + h - 12 * scale], [cx - w, cy - 12 * scale]], colors[type], '#273b31');
-        poly([[cx - w, cy - 12 * scale], [cx, cy + h - 12 * scale], [cx, cy + h + 2 * scale], [cx - w, cy + 2 * scale]], '#5b6656');
-        poly([[cx + w, cy - 12 * scale], [cx, cy + h - 12 * scale], [cx, cy + h + 2 * scale], [cx + w, cy + 2 * scale]], '#47594c');
-        ctx.fillStyle = '#25382e';
-        ctx.font = `${Math.max(9, 12 * scale)}px sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.fillText(({ cell: '▦', canteen: '♨', yard: '☀', infirmary: '✚', guard: '♜', showers: '≋', workshop: '⚒' })[type], cx, cy + 4 * scale);
+        const path = x === 4 || y === 4;
+        const grass = ['#688764', '#6d8b67', '#64815f', '#718e69'][(x * 3 + y * 5) % 4];
+        const ground = type === 'yard' ? '#829967' : path ? '#879174' : grass;
+        poly([[cx, cy - h], [cx + w, cy], [cx, cy + h], [cx - w, cy]], ground, '#3c5a40');
+        if ((x + y) % 3 === 0) {
+          ctx.beginPath();
+          ctx.moveTo(cx - w * 0.48, cy);
+          ctx.lineTo(cx, cy + h * 0.48);
+          ctx.strokeStyle = '#b7c18a20';
+          ctx.lineWidth = Math.max(1, scale * 0.8);
+          ctx.stroke();
+        }
       }
 
-      function drawWalker(character) {
-        const [cx, cy] = pos(character.x, character.y);
-        const unit = Math.max(0.7, scale);
-        const color = character.type === 'guard' ? '#8bc6dc' : '#e6a26b';
+      function drawBox(x0, y0, x1, y1, z0, z1, colors) {
+        worldPoly([[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]], colors.right);
+        worldPoly([[x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]], colors.front);
+        worldPoly([[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], colors.top);
+      }
+
+      function drawXWindow(x, y, z, width = 0.14, height = 0.2) {
+        worldPoly([[x, y - width / 2, z - height / 2], [x, y + width / 2, z - height / 2],
+          [x, y + width / 2, z + height / 2], [x, y - width / 2, z + height / 2]], '#264249', '#d2c49a');
+        worldLine([x, y, z - height / 2], [x, y, z + height / 2], '#b5c5b0', 0.7 * scale);
+      }
+
+      function drawYWindow(x, y, z, width = 0.14, height = 0.2) {
+        worldPoly([[x - width / 2, y, z - height / 2], [x + width / 2, y, z - height / 2],
+          [x + width / 2, y, z + height / 2], [x - width / 2, y, z + height / 2]], '#29484b', '#d2c49a');
+        worldLine([x, y, z - height / 2], [x, y, z + height / 2], '#b5c5b0', 0.7 * scale);
+      }
+
+      function drawYard(x, y) {
+        const r = 0.34;
+        const x0 = x - r;
+        const x1 = x + r;
+        const y0 = y - r;
+        const y1 = y + r;
+        worldPoly([[x0, y0, 0.025], [x1, y0, 0.025], [x1, y1, 0.025], [x0, y1, 0.025]], '#8b9868', '#d2c48a');
+        worldLine([x, y0, 0.03], [x, y1, 0.03], '#e7dcaa', 1.1 * scale);
+        worldPoly([[x - 0.13, y - 0.12, 0.035], [x + 0.13, y - 0.12, 0.035],
+          [x + 0.13, y + 0.12, 0.035], [x - 0.13, y + 0.12, 0.035]], '#839161', '#e7dcaa');
+        for (let edge = 0; edge < 4; edge++) {
+          const a = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]][edge];
+          const b = [[x1, y0], [x1, y1], [x0, y1], [x0, y0]][edge];
+          worldLine([a[0], a[1], 0.22], [b[0], b[1], 0.22], '#52694a', 1.2 * scale);
+          for (let step = 0; step <= 3; step++) {
+            const t = step / 3;
+            const px = a[0] + (b[0] - a[0]) * t;
+            const py = a[1] + (b[1] - a[1]) * t;
+            worldLine([px, py, 0.03], [px, py, 0.24], '#d4c38a', 0.8 * scale);
+          }
+        }
+      }
+
+      function drawBuilding(x, y, type) {
+        if (type === 'yard') {
+          drawYard(x, y);
+          return;
+        }
+        const palettes = {
+          cell: { right: '#80654f', front: '#a17e5c', top: '#bd9a70', roof: '#815342', glass: '#284347' },
+          canteen: { right: '#947c50', front: '#b49a5e', top: '#d0b66f', roof: '#9a7147', glass: '#31504c' },
+          infirmary: { right: '#75877d', front: '#a3b2a1', top: '#d4d7bf', roof: '#bcc8b5', glass: '#31545a' },
+          guard: { right: '#536777', front: '#71879a', top: '#99aab3', roof: '#475c68', glass: '#1e3c48' },
+          showers: { right: '#5d8a90', front: '#7fb0b4', top: '#a4d0cb', roof: '#54818a', glass: '#244c54' },
+          workshop: { right: '#806147', front: '#a27a50', top: '#c4935d', roof: '#594a3e', glass: '#304448' }
+        };
+        const palette = palettes[type];
+        const radius = type === 'guard' ? 0.3 : 0.35;
+        const x0 = x - radius;
+        const x1 = x + radius;
+        const y0 = y - radius;
+        const y1 = y + radius;
+        const height = type === 'guard' ? 1.45 : type === 'cell' ? 0.94 : 0.78;
+        const roofZ = height + 0.1;
+
         ctx.save();
-        ctx.fillStyle = '#12201899';
+        ctx.fillStyle = '#0c171333';
         ctx.beginPath();
-        ctx.ellipse(cx, cy + 2 * unit, 4 * unit, 1.8 * unit, 0, 0, Math.PI * 2);
+        const [shadowX, shadowY] = pos(x, y);
+        ctx.ellipse(shadowX + 5 * scale, shadowY + 2 * scale, 20 * scale, 8 * scale, 0, 0, Math.PI * 2);
         ctx.fill();
-        ctx.strokeStyle = '#17251f';
-        ctx.lineWidth = Math.max(1, unit);
+        ctx.restore();
+
+        drawBox(x0, y0, x1, y1, 0.02, height, palette);
+        const roofColors = { right: palette.right, front: palette.front, top: palette.roof };
+        drawBox(x0 - 0.045, y0 - 0.045, x1 + 0.045, y1 + 0.045, height - 0.07, roofZ, roofColors);
+        const windowHeight = type === 'guard' ? 0.24 : 0.2;
+        drawXWindow(x1 + 0.003, y0 + radius * 0.8, height * 0.55, 0.16, windowHeight);
+        drawYWindow(x0 + radius * 0.8, y1 + 0.003, height * 0.55, 0.16, windowHeight);
+        worldPoly([[x - 0.1, y1 + 0.004, 0.025], [x + 0.1, y1 + 0.004, 0.025],
+          [x + 0.1, y1 + 0.004, 0.42], [x - 0.1, y1 + 0.004, 0.42]], '#49372c', '#d0b784');
+
+        if (type === 'infirmary') {
+          const z = roofZ + 0.012;
+          worldPoly([[x - 0.035, y - 0.17, z], [x + 0.035, y - 0.17, z],
+            [x + 0.035, y + 0.17, z], [x - 0.035, y + 0.17, z]], '#d85d53', '#f0d7b4');
+          worldPoly([[x - 0.17, y - 0.035, z + 0.002], [x + 0.17, y - 0.035, z + 0.002],
+            [x + 0.17, y + 0.035, z + 0.002], [x - 0.17, y + 0.035, z + 0.002]], '#d85d53', '#f0d7b4');
+        } else if (type === 'workshop') {
+          drawBox(x1 - 0.19, y0 + 0.08, x1 - 0.08, y0 + 0.19, roofZ, roofZ + 0.42,
+            { right: '#55463b', front: '#79624a', top: '#a08a6b' });
+        } else if (type === 'canteen') {
+          drawBox(x - 0.13, y - 0.12, x + 0.13, y + 0.12, roofZ, roofZ + 0.11,
+            { right: '#765f42', front: '#947a50', top: '#4d5b4b' });
+        } else if (type === 'showers') {
+          drawBox(x - 0.25, y - 0.22, x - 0.08, y - 0.05, roofZ, roofZ + 0.15,
+            { right: '#54868a', front: '#78adb0', top: '#9acac3' });
+          drawBox(x + 0.08, y + 0.05, x + 0.25, y + 0.22, roofZ, roofZ + 0.15,
+            { right: '#54868a', front: '#78adb0', top: '#9acac3' });
+        } else if (type === 'guard') {
+          worldLine([x - 0.22, y - 0.22, roofZ + 0.04], [x + 0.22, y - 0.22, roofZ + 0.04], '#d2bd85', 1.2 * scale);
+          worldLine([x + 0.22, y - 0.22, roofZ + 0.04], [x + 0.22, y + 0.22, roofZ + 0.04], '#d2bd85', 1.2 * scale);
+          worldLine([x + 0.22, y + 0.22, roofZ + 0.04], [x - 0.22, y + 0.22, roofZ + 0.04], '#d2bd85', 1.2 * scale);
+          worldLine([x - 0.22, y + 0.22, roofZ + 0.04], [x - 0.22, y - 0.22, roofZ + 0.04], '#d2bd85', 1.2 * scale);
+        }
+        ctx.restore();
+      }
+
+      function drawPerimeter() {
+        const edge = [
+          [[-0.5, -0.5], [N - 0.5, -0.5]],
+          [[N - 0.5, -0.5], [N - 0.5, N - 0.5]],
+          [[N - 0.5, N - 0.5], [-0.5, N - 0.5]],
+          [[-0.5, N - 0.5], [-0.5, -0.5]]
+        ];
+        edge.forEach(([a, b]) => {
+          worldLine([a[0], a[1], 0.12], [b[0], b[1], 0.12], '#34483a', 1.8 * scale);
+          worldLine([a[0], a[1], 0.65], [b[0], b[1], 0.65], '#a6a879', 1.2 * scale);
+          for (let step = 0; step <= N; step++) {
+            const t = step / N;
+            const x = a[0] + (b[0] - a[0]) * t;
+            const y = a[1] + (b[1] - a[1]) * t;
+            worldLine([x, y, 0.08], [x, y, 0.72], '#d1bd86', 1.15 * scale);
+          }
+        });
+      }
+
+      function drawWalker(character, frame) {
+        const [cx, cy] = pos(character.x, character.y);
+        const unit = Math.max(0.7, scale * 0.9);
+        const step = Math.sin(frame * 7 + character.id.length) * unit * 0.8;
+        const color = character.type === 'guard' ? '#8bc6dc' : '#e6a26b';
+        const side = character.type === 'guard' ? '#3d7486' : '#a95f47';
+        ctx.save();
+        ctx.fillStyle = '#0b171c88';
+        ctx.beginPath();
+        ctx.ellipse(cx, cy + 2 * unit, 5 * unit, 2 * unit, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#26342d';
+        ctx.lineWidth = Math.max(1.2, unit * 1.4);
         ctx.lineCap = 'round';
         ctx.beginPath();
-        ctx.moveTo(cx - 1.5 * unit, cy + 1 * unit);
-        ctx.lineTo(cx - 2 * unit, cy + 4.5 * unit);
-        ctx.moveTo(cx + 1.5 * unit, cy + 1 * unit);
-        ctx.lineTo(cx + 2 * unit, cy + 4.5 * unit);
+        ctx.moveTo(cx - 1.5 * unit, cy - 1 * unit);
+        ctx.lineTo(cx - 2 * unit + step, cy + 4.5 * unit);
+        ctx.moveTo(cx + 1.5 * unit, cy - 1 * unit);
+        ctx.lineTo(cx + 2 * unit - step, cy + 4.5 * unit);
         ctx.stroke();
-        ctx.fillStyle = color;
-        ctx.fillRect(cx - 2.5 * unit, cy - 4 * unit, 5 * unit, 6 * unit);
-        ctx.fillStyle = '#f1d3ae';
+        const uniform = ctx.createLinearGradient(cx - 4 * unit, cy - 9 * unit, cx + 4 * unit, cy);
+        uniform.addColorStop(0, color);
+        uniform.addColorStop(0.62, color);
+        uniform.addColorStop(1, side);
+        ctx.fillStyle = uniform;
         ctx.beginPath();
-        ctx.arc(cx, cy - 6 * unit, 2 * unit, 0, Math.PI * 2);
+        ctx.moveTo(cx - 3.2 * unit, cy - 9 * unit);
+        ctx.lineTo(cx + 2.5 * unit, cy - 9 * unit);
+        ctx.lineTo(cx + 3.6 * unit, cy - 1 * unit);
+        ctx.lineTo(cx + 2.2 * unit, cy + 0.5 * unit);
+        ctx.lineTo(cx - 2.5 * unit, cy + 0.5 * unit);
+        ctx.lineTo(cx - 3.8 * unit, cy - 1 * unit);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = '#f1d9b66b';
+        ctx.lineWidth = Math.max(0.7, unit * 0.45);
+        ctx.stroke();
+        ctx.strokeStyle = '#583d32';
+        ctx.lineWidth = Math.max(1, unit * 1.1);
+        ctx.beginPath();
+        ctx.moveTo(cx - 3 * unit, cy - 7 * unit);
+        ctx.lineTo(cx - 4 * unit + step * 0.3, cy - 2 * unit);
+        ctx.moveTo(cx + 2.5 * unit, cy - 7 * unit);
+        ctx.lineTo(cx + 4 * unit - step * 0.3, cy - 2 * unit);
+        ctx.stroke();
+        const skin = ctx.createRadialGradient(cx - unit, cy - 12 * unit, unit * 0.2, cx, cy - 11 * unit, 3 * unit);
+        skin.addColorStop(0, '#ffe4bd');
+        skin.addColorStop(1, '#be8c68');
+        ctx.fillStyle = skin;
+        ctx.beginPath();
+        ctx.arc(cx, cy - 11 * unit, 2.5 * unit, 0, Math.PI * 2);
         ctx.fill();
         if (character.type === 'guard') {
-          ctx.fillStyle = '#375669';
-          ctx.fillRect(cx - 2.3 * unit, cy - 8 * unit, 4.6 * unit, 1.3 * unit);
+          ctx.fillStyle = '#355769';
+          ctx.beginPath();
+          ctx.moveTo(cx - 3 * unit, cy - 12 * unit);
+          ctx.lineTo(cx + 3 * unit, cy - 12 * unit);
+          ctx.lineTo(cx + 2.2 * unit, cy - 14 * unit);
+          ctx.lineTo(cx - 2.2 * unit, cy - 14 * unit);
+          ctx.closePath();
+          ctx.fill();
+          ctx.fillStyle = '#e5c775';
+          ctx.fillRect(cx - 0.7 * unit, cy - 7 * unit, 1.4 * unit, 2 * unit);
         }
         ctx.restore();
       }
@@ -558,14 +794,35 @@
         for (let y = 0; y < N; y++) {
           for (let x = 0; x < N; x++) drawTile(x, y, grid[y][x]);
         }
-        [...inmates, ...staff]
-          .sort((a, b) => a.x + a.y - b.x - b.y)
-          .forEach(drawWalker);
-        const [cx, cy] = pos(4, 4);
+        drawPerimeter();
+        const objects = [];
+        for (let y = 0; y < N; y++) {
+          for (let x = 0; x < N; x++) {
+            if (grid[y][x] !== 'empty') objects.push({ depth: x + y, x, y, type: 'building' });
+          }
+        }
+        [...inmates, ...staff].forEach(character => objects.push({
+          depth: character.x + character.y,
+          type: 'walker',
+          character
+        }));
+        objects.sort((a, b) => {
+          const depth = a.depth - b.depth;
+          if (depth) return depth;
+          if (a.type === b.type) return 0;
+          return a.type === 'building' ? -1 : 1;
+        }).forEach(object => {
+          if (object.type === 'building') drawBuilding(object.x, object.y, grid[object.y][object.x]);
+          else drawWalker(object.character, performance.now() / 1000);
+        });
+        const [cx, cy] = pos(4, N - 1);
         ctx.fillStyle = '#e7d5a5';
-        ctx.font = 'bold 11px sans-serif';
+        ctx.shadowColor = '#111d17';
+        ctx.shadowBlur = 5 * scale;
+        ctx.font = `bold ${Math.max(10, 11 * scale)}px sans-serif`;
         ctx.textAlign = 'center';
-        ctx.fillText('PRISON', cx, cy + N * 4 * scale + 42);
+        ctx.fillText('PRISON MANAGER', ox, cy + 27 * scale);
+        ctx.shadowBlur = 0;
       }
 
       function hit(px, py) {
@@ -574,7 +831,14 @@
         for (let y = 0; y < N; y++) {
           for (let x = 0; x < N; x++) {
             const [cx, cy] = pos(x, y);
-            const current = Math.abs(px - cx) / (31 * scale) + Math.abs(py - cy) / (17 * scale);
+            let current = Math.abs(px - cx) / (31 * scale) + Math.abs(py - cy) / (17 * scale);
+            const type = grid[y][x];
+            if (type !== 'empty' && type !== 'yard') {
+              const height = type === 'guard' ? 1.55 : type === 'cell' ? 1.04 : 0.88;
+              const [roofX, roofY] = project(x, y, height);
+              current = Math.min(current,
+                Math.abs(px - roofX) / (31 * scale) + Math.abs(py - roofY) / (17 * scale));
+            }
             if (current < distance) {
               distance = current;
               best = [x, y];
@@ -645,9 +909,43 @@
 
       function resumeGame() {
         document.getElementById('pauseMenu').hidden = true;
+        document.getElementById('restartConfirm').hidden = true;
         document.getElementById('characterMenu').hidden = true;
         paused = false;
         update();
+      }
+
+      function restartGame() {
+        grid = Array.from({ length: N }, () => Array(N).fill('empty'));
+        cash = 12000;
+        prisoners = 0;
+        guards = 2;
+        day = 1;
+        reputation = 0;
+        selected = 'cell';
+        paused = false;
+        tick = 0;
+        inmates = [];
+        staff = [];
+        nextCharacterId = 1;
+        selectedCharacterId = null;
+        feed = ['Carcere appena fondato. Costruisci le prime celle.'];
+        document.getElementById('restartConfirm').hidden = true;
+        document.getElementById('pauseMenu').hidden = true;
+        document.getElementById('characterMenu').hidden = true;
+        document.querySelectorAll('[data-build]').forEach(button => {
+          button.classList.toggle('active', button.dataset.build === selected);
+        });
+        syncCharacters();
+        renderFeed();
+        update();
+        render();
+        save(false);
+        toast('Nuova partita iniziata');
+      }
+
+      function showRestartConfirmation() {
+        document.getElementById('restartConfirm').hidden = false;
       }
 
       function changeCharacter(character, changes, notification) {
@@ -889,6 +1187,11 @@
       document.getElementById('resumeGame').addEventListener('click', resumeGame);
       document.getElementById('pauseSave').addEventListener('click', () => save(true));
       document.getElementById('pausePeople').addEventListener('click', openCharacters);
+      document.getElementById('restartGame').addEventListener('click', showRestartConfirmation);
+      document.getElementById('cancelRestart').addEventListener('click', () => {
+        document.getElementById('restartConfirm').hidden = true;
+      });
+      document.getElementById('confirmRestart').addEventListener('click', restartGame);
       document.getElementById('save').addEventListener('click', () => save(true));
 
       load();
