@@ -331,6 +331,16 @@
       font-weight: 700;
     }
     .pause-actions .primary { border-color: var(--gold); background: #5b5033; }
+    .audio-volume {
+      padding: 6px 10px;
+      border: 1px solid #526b5a;
+      border-radius: 8px;
+      background: #1d2c24;
+      text-align: left;
+    }
+    .audio-volume label { display: flex; justify-content: space-between; font-size: 12px; }
+    .audio-volume input { width: 100%; margin: 3px 0; accent-color: var(--gold); }
+    .audio-volume small { display: block; color: var(--muted); font-size: 10px; }
     .sprite-legend { display: flex; gap: 10px; color: var(--muted); font-size: 10px; }
     .sprite-legend span::before { display: inline-block; width: 8px; height: 8px; margin-right: 4px; border-radius: 50%; content: ""; }
     .sprite-legend .inmate::before { background: #e6a26b; }
@@ -421,6 +431,20 @@
       font-size: 12px;
       line-height: 1.5;
     }
+    .goals-level { margin: 0 0 5px; color: var(--gold); font-size: 20px; }
+    .goals-list { display: grid; gap: 8px; margin-top: 14px; }
+    .goal-card { padding: 10px; border: 1px solid #4e6656; border-radius: 9px; background: #1b2b22; }
+    .goal-title { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; }
+    .goal-card progress, #levelProgress { width: 100%; height: 10px; accent-color: var(--gold); }
+
+    @media (max-height: 500px) {
+      .pause-panel { padding: 12px 16px; }
+      .pause-panel h2 { font-size: 20px; }
+      .pause-panel p { margin-bottom: 8px; font-size: 12px; }
+      .pause-actions { gap: 5px; }
+      .pause-actions button { padding: 7px; }
+      .audio-volume { padding: 3px 8px; }
+    }
 
     @media (max-width: 650px) {
       .main { grid-template-columns: minmax(0, 1fr) 155px; }
@@ -495,6 +519,7 @@
         <div class="section">Gestione</div>
         <button class="btn" id="hire">＋ Assumi guardia <small>€ 800</small></button>
         <button class="btn" id="intake">＋ Accetta detenuti <small>+4 / € 600</small></button>
+        <button class="btn" id="goalsButton">★ Obiettivi · Livello 1</button>
         <button class="btn" id="peopleMenu">☷ Personaggi</button>
         <button class="btn" id="speed">Ⅱ Menu pausa</button>
         <button class="btn" id="openSituation">▥ Situazione</button>
@@ -502,7 +527,7 @@
     </main>
     <footer class="bottom">
       <span id="status">Selezionato: Cella</span>
-      <span>Prison Manager · v0.6</span>
+      <span>Prison Manager · v0.7</span>
     </footer>
   </div>
 
@@ -514,6 +539,11 @@
         <button class="primary" id="resumeGame">▶ Riprendi</button>
         <button id="pauseSave">💾 Salva partita</button>
         <button id="audioToggle" aria-pressed="false">🔇 Attiva suono di sottofondo</button>
+        <div class="audio-volume">
+          <label for="audioVolume"><span>Volume del gioco</span><output id="audioVolumeValue" for="audioVolume">80%</output></label>
+          <input id="audioVolume" type="range" min="0" max="100" step="5" value="80">
+          <small>Usa anche i tasti del volume multimediale del telefono.</small>
+        </div>
         <button id="pausePeople">☷ Gestisci personaggi</button>
         <button id="restartGame">↻ Ricomincia partita</button>
       </div>
@@ -579,15 +609,33 @@
           <div class="situation-stat"><strong id="situationGuards">0</strong><br>Guardie disponibili / totali</div>
           <div class="situation-stat"><strong id="situationReputation">0</strong><br>Fama</div>
         </div>
-        <p class="situation-progress">Ogni giorno i bisogni vengono soddisfatti se le strutture e i fondi lo consentono. Il bilancio previsto esclude pasti (€35) e cure (€100). Il lavoro e la sicurezza dipendono dalle condizioni all'inizio della giornata.</p>
-        <p class="situation-progress">Sulla mappa: punto rosso = bisogno urgente; trattino chiaro = guardia fuori turno. I movimenti illustrano l'ultima attività e non ritardano i servizi.</p>
+        <p class="situation-progress">La giornata dura 60 secondi a velocità 1×. I bisogni generano una routine se strutture e fondi lo consentono; pasti (€35) e cure (€100) si pagano all'arrivo.</p>
+        <p class="situation-progress">Sulla mappa: punto rosso = bisogno urgente; trattino chiaro = guardia fuori turno. Movimenti, pause e servizi seguono la velocità di gioco.</p>
         <p class="situation-progress" id="progressHint">Tocca una casella libera per costruire.</p>
         <div class="situation-log" id="log">Carcere appena fondato. Costruisci le prime celle.</div>
       </div>
     </div>
   </section>
 
+  <section class="situation-menu" id="goalsMenu" role="dialog" aria-modal="true" aria-labelledby="goalsTitle" hidden>
+    <div class="situation-panel">
+      <header class="situation-heading">
+        <h2 id="goalsTitle">Livelli e obiettivi</h2>
+        <button class="close-menu" id="closeGoals" aria-label="Chiudi obiettivi">✕</button>
+      </header>
+      <div class="situation-content">
+        <h3 class="goals-level" id="goalsLevel">Livello 1</h3>
+        <div id="levelXp"></div>
+        <progress id="levelProgress" aria-label="Esperienza per il prossimo livello" max="100" value="0"></progress>
+        <p class="situation-progress" id="levelGrant"></p>
+        <div class="goals-list" id="goalsList"></div>
+        <p class="situation-progress">Gli obiettivi si aggiornano a fine giornata. Completali per ottenere esperienza e premi; ne arriveranno sempre di nuovi.</p>
+      </div>
+    </div>
+  </section>
+
   <script src="ambient-audio.js"></script>
+  <script src="progression.js"></script>
   <script>
     (() => {
       'use strict';
@@ -604,7 +652,9 @@
       let reputation = 0;
       let selected = 'cell';
       let paused = false;
-      let tick = 0;
+      const DAY_SECONDS = 60;
+      let dayTime = 0;
+      let saveTime = 0;
       let inmates = [];
       let staff = [];
       let nextCharacterId = 1;
@@ -612,6 +662,9 @@
       let selectedCharacterId = null;
       let feed = ['Carcere appena fondato. Costruisci le prime celle.'];
       let gameSpeed = 1;
+      let progress = window.PrisonProgress.create();
+      let dailyMeals = 0;
+      let dailyTreatments = 0;
       const costs = { cell: 1200, canteen: 2000, yard: 1500, infirmary: 2500, guard: 1000, showers: 1800, workshop: 3000 };
       const labels = { cell: 'Cella', canteen: 'Mensa', yard: 'Cortile', infirmary: 'Infermeria', guard: 'Blocco guardie', showers: 'Docce', workshop: 'Officina' };
       const unlockAt = { showers: 10, workshop: 25 };
@@ -663,6 +716,8 @@
         if (!Number.isFinite(character.y)) character.y = Math.random() * (N - 1);
         if (!Number.isFinite(character.targetX)) character.targetX = Math.random() * (N - 1);
         if (!Number.isFinite(character.targetY)) character.targetY = Math.random() * (N - 1);
+        if (!Array.isArray(character.routine)) character.routine = [];
+        character.routine = character.routine.filter(item => ['meal', 'medical', 'shower', 'rest'].includes(item));
       }
 
       function syncCharacters() {
@@ -706,6 +761,46 @@
         const playing = !!window.PrisonAmbientAudio && window.PrisonAmbientAudio.isPlaying();
         button.textContent = playing ? '🔊 Disattiva suono di sottofondo' : '🔇 Attiva suono di sottofondo';
         button.setAttribute('aria-pressed', String(playing));
+      }
+
+      function applyAudioVolume() {
+        const volume = Number(document.getElementById('audioVolume').value);
+        document.getElementById('audioVolumeValue').textContent = `${volume}%`;
+        try {
+          if (!window.PrisonAmbientAudio) throw new Error('Modulo audio non disponibile');
+          window.PrisonAmbientAudio.setVolume(volume / 100);
+          document.getElementById('audioStatus').textContent = '';
+        } catch (error) {
+          console.error('Errore regolazione volume:', error);
+          document.getElementById('audioStatus').textContent = 'Impossibile regolare il volume.';
+        }
+      }
+
+      function loadAudioVolume() {
+        try {
+          const saved = localStorage.getItem('prisonManagerAudioVolume');
+          if (saved !== null) {
+            const value = Number(saved);
+            if (saved.trim() === '' || !Number.isFinite(value) || value < 0 || value > 100) {
+              throw new Error('Volume salvato non valido');
+            }
+            document.getElementById('audioVolume').value = value;
+          }
+          applyAudioVolume();
+        } catch (error) {
+          console.error('Errore caricamento volume:', error);
+          document.getElementById('audioStatus').textContent = 'Impossibile caricare il volume salvato.';
+        }
+      }
+
+      function saveAudioVolume() {
+        try {
+          localStorage.setItem('prisonManagerAudioVolume', document.getElementById('audioVolume').value);
+          document.getElementById('audioStatus').textContent = '';
+        } catch (error) {
+          console.error('Errore salvataggio volume:', error);
+          document.getElementById('audioStatus').textContent = 'Impossibile salvare il volume.';
+        }
       }
 
       async function stopAmbientAudio() {
@@ -752,6 +847,39 @@
         return grid.flat().filter(type => type === 'cell').length * 2;
       }
 
+      function renderGoals() {
+        const status = progress.getStatus();
+        document.getElementById('goalsButton').textContent = `★ Obiettivi · Livello ${status.level}`;
+        if (document.getElementById('goalsMenu').hidden) return;
+        document.getElementById('goalsLevel').textContent = `Livello ${status.level}`;
+        document.getElementById('levelXp').textContent = `${status.xp} / ${status.nextLevelXp} XP`;
+        const levelProgress = document.getElementById('levelProgress');
+        levelProgress.max = status.nextLevelXp;
+        levelProgress.value = status.xp;
+        const grant = 65 + (status.level - 1) * 5;
+        document.getElementById('levelGrant').textContent =
+          `Sussidio: €${grant.toLocaleString('it-IT')} al giorno per detenuto. Aumenta di €5 a ogni livello.`;
+        const list = document.getElementById('goalsList');
+        list.replaceChildren();
+        status.objectives.forEach(objective => {
+          const card = document.createElement('div');
+          card.className = 'goal-card';
+          const heading = document.createElement('div');
+          heading.className = 'goal-title';
+          const title = document.createElement('strong');
+          title.textContent = objective.text;
+          const count = document.createElement('span');
+          count.textContent = `${objective.progress} / ${objective.target}`;
+          heading.append(title, count);
+          const meter = document.createElement('progress');
+          meter.max = objective.target;
+          meter.value = objective.progress;
+          meter.setAttribute('aria-label', objective.text);
+          card.append(heading, meter);
+          list.appendChild(card);
+        });
+      }
+
       function update() {
         document.getElementById('cash').textContent = '€ ' + cash.toLocaleString('it-IT');
         document.getElementById('people').textContent = prisoners + '/' + capacity();
@@ -780,12 +908,13 @@
         updateSpeedControls();
         if (!document.getElementById('characterMenu').hidden) renderCharacters();
         renderSituation();
+        renderGoals();
       }
 
       function dailyEconomy() {
         const buildings = grid.flat();
         const workIncome = buildings.includes('workshop') ? inmates.filter(canWork).length * 15 : 0;
-        const income = prisoners * 65 + workIncome;
+        const income = prisoners * (65 + (progress.getStatus().level - 1) * 5) + workIncome;
         const upkeep = guards * 45 + prisoners * 12 + (buildings.includes('showers') ? 20 : 0) + (buildings.includes('workshop') ? 35 : 0);
         return { income, upkeep, workIncome };
       }
@@ -909,19 +1038,22 @@
         const w = 31 * scale;
         const h = 17 * scale;
         const path = x === 4 || y === 4;
-        const grass = ['#688764', '#6d8b67', '#64815f', '#718e69'][(x * 3 + y * 5) % 4];
-        const ground = type === 'yard' ? '#829967' : path ? '#879174' : grass;
-        poly([[cx, cy - h], [cx + w, cy], [cx, cy + h], [cx - w, cy]], ground, '#3c5a40');
+        const grass = ['#718f65', '#79976b', '#69885e', '#809a6e'][(x * 3 + y * 5) % 4];
+        const ground = type === 'yard' ? '#8e9f70' : path ? '#a59f80' : grass;
+        poly([[cx, cy - h], [cx + w, cy], [cx, cy + h], [cx - w, cy]], ground, '#526f50');
         if (path && type === 'empty') {
-          for (let offset = -0.3; offset <= 0.3; offset += 0.3) {
-            worldLine([x + offset, y - 0.38, 0.02], [x + offset, y + 0.38, 0.02], '#d4cda166', Math.max(0.6, scale * 0.7));
-          }
-          worldLine([x - 0.38, y, 0.02], [x + 0.38, y, 0.02], '#566b5266', Math.max(0.6, scale * 0.7));
+          worldPoly([[x - 0.44, y - 0.44, 0.01], [x + 0.44, y - 0.44, 0.01],
+            [x + 0.44, y + 0.44, 0.01], [x - 0.44, y + 0.44, 0.01]], '#b6ae8d', '#888a70');
+          worldLine([x, y - 0.44, 0.02], [x, y + 0.44, 0.02], '#777e6966', Math.max(0.6, scale * 0.8));
+          worldLine([x - 0.44, y, 0.02], [x + 0.44, y, 0.02], '#777e6966', Math.max(0.6, scale * 0.8));
+          worldLine([x - 0.39, y - 0.39, 0.025], [x - 0.06, y - 0.39, 0.025], '#e0d5ae99', Math.max(0.6, scale));
         } else if (type === 'empty' && (x * 7 + y * 3) % 3 !== 0) {
           const dx = ((x * 13 + y * 7) % 5 - 2) * 0.06;
           const dy = ((x * 5 + y * 11) % 5 - 2) * 0.06;
-          worldLine([x + dx, y + dy, 0.015], [x + dx - 0.05, y + dy - 0.04, 0.08], '#c3d39a', Math.max(0.7, scale));
-          worldLine([x + dx, y + dy, 0.015], [x + dx + 0.06, y + dy - 0.03, 0.07], '#405e3e', Math.max(0.7, scale));
+          worldPoly([[x + dx - 0.13, y + dy, 0.01], [x + dx, y + dy - 0.08, 0.01],
+            [x + dx + 0.14, y + dy, 0.01], [x + dx, y + dy + 0.08, 0.01]], '#91aa7399', '#91aa7300');
+          worldLine([x + dx, y + dy, 0.015], [x + dx - 0.07, y + dy - 0.04, 0.12], '#d6dda3', Math.max(0.7, scale));
+          worldLine([x + dx, y + dy, 0.015], [x + dx + 0.07, y + dy - 0.03, 0.1], '#496c45', Math.max(0.7, scale));
         }
       }
 
@@ -931,18 +1063,22 @@
         worldPoly([[faceX, y0, z0], [faceX, y1, z0], [faceX, y1, z1], [faceX, y0, z1]], colors.right);
         worldPoly([[x0, faceY, z0], [x1, faceY, z0], [x1, faceY, z1], [x0, faceY, z1]], colors.front);
         worldPoly([[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], colors.top);
+        worldLine([faceX, y0, z1], [faceX, y1, z1], '#f4e3b080', Math.max(0.6, scale * 0.8));
+        worldLine([x0, faceY, z1], [x1, faceY, z1], '#f4e3b080', Math.max(0.6, scale * 0.8));
       }
 
       function drawXWindow(x, y, z, width = 0.14, height = 0.2) {
         worldPoly([[x, y - width / 2, z - height / 2], [x, y + width / 2, z - height / 2],
           [x, y + width / 2, z + height / 2], [x, y - width / 2, z + height / 2]], '#264249', '#d2c49a');
         worldLine([x, y, z - height / 2], [x, y, z + height / 2], '#b5c5b0', 0.7 * scale);
+        worldLine([x, y - width * 0.42, z - height * 0.55], [x, y + width * 0.42, z - height * 0.55], '#e0d2a8', Math.max(0.7, scale));
       }
 
       function drawYWindow(x, y, z, width = 0.14, height = 0.2) {
         worldPoly([[x - width / 2, y, z - height / 2], [x + width / 2, y, z - height / 2],
           [x + width / 2, y, z + height / 2], [x - width / 2, y, z + height / 2]], '#29484b', '#d2c49a');
         worldLine([x, y, z - height / 2], [x, y, z + height / 2], '#b5c5b0', 0.7 * scale);
+        worldLine([x - width * 0.42, y, z - height * 0.55], [x + width * 0.42, y, z - height * 0.55], '#e0d2a8', Math.max(0.7, scale));
       }
 
       function drawYard(x, y) {
@@ -951,6 +1087,8 @@
         const x1 = x + r;
         const y0 = y - r;
         const y1 = y + r;
+        worldPoly([[x0 - 0.045, y0 - 0.045, 0.02], [x1 + 0.045, y0 - 0.045, 0.02],
+          [x1 + 0.045, y1 + 0.045, 0.02], [x0 - 0.045, y1 + 0.045, 0.02]], '#b1a77b', '#667b5d');
         worldPoly([[x0, y0, 0.025], [x1, y0, 0.025], [x1, y1, 0.025], [x0, y1, 0.025]], '#8b9868', '#d2c48a');
         worldLine([x, y0, 0.03], [x, y1, 0.03], '#e7dcaa', 1.1 * scale);
         worldPoly([[x - 0.13, y - 0.12, 0.035], [x + 0.13, y - 0.12, 0.035],
@@ -962,6 +1100,7 @@
         for (let edge = 0; edge < 4; edge++) {
           const a = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]][edge];
           const b = [[x1, y0], [x1, y1], [x0, y1], [x0, y0]][edge];
+          worldLine([a[0], a[1], 0.11], [b[0], b[1], 0.11], '#718568aa', 0.8 * scale);
           worldLine([a[0], a[1], 0.22], [b[0], b[1], 0.22], '#52694a', 1.2 * scale);
           for (let step = 0; step <= 3; step++) {
             const t = step / 3;
@@ -995,34 +1134,45 @@
         const roofZ = height + 0.1;
 
         ctx.save();
-        ctx.fillStyle = '#0c171333';
+        ctx.fillStyle = '#0c17134d';
         ctx.beginPath();
         const [shadowX, shadowY] = pos(x, y);
-        ctx.ellipse(shadowX + 5 * scale, shadowY + 2 * scale, 20 * scale, 8 * scale, 0, 0, Math.PI * 2);
+        ctx.ellipse(shadowX + 7 * scale, shadowY + 4 * scale, 23 * scale, 9 * scale, 0, 0, Math.PI * 2);
         ctx.fill();
-        ctx.restore();
 
         drawBox(x0 - 0.015, y0 - 0.015, x1 + 0.015, y1 + 0.015, 0.02, 0.12,
           { right: '#4d564c', front: '#707768', top: '#858a75' });
         drawBox(x0, y0, x1, y1, 0.12, height, palette);
+        const faceX = cameraRotation === 1 || cameraRotation === 2 ? x0 - 0.003 : x1 + 0.003;
+        const faceY = cameraRotation >= 2 ? y0 - 0.004 : y1 + 0.004;
+        for (const z of [0.18, height - 0.14]) {
+          worldLine([faceX, y0, z], [faceX, y1, z], '#3b453a55', Math.max(0.7, scale));
+          worldLine([x0, faceY, z], [x1, faceY, z], '#f2d5a155', Math.max(0.7, scale));
+        }
         const roofColors = { right: palette.right, front: palette.front, top: palette.roof };
         drawBox(x0 - 0.045, y0 - 0.045, x1 + 0.045, y1 + 0.045, height - 0.07, roofZ, roofColors);
         for (let offset = -0.22; offset <= 0.22; offset += 0.22) {
           worldLine([x + offset, y0, roofZ + 0.005], [x + offset, y1, roofZ + 0.005], '#e6d3a855', Math.max(0.7, scale));
         }
         const windowHeight = type === 'guard' ? 0.24 : 0.2;
-        const faceX = cameraRotation === 1 || cameraRotation === 2 ? x0 - 0.003 : x1 + 0.003;
-        const faceY = cameraRotation >= 2 ? y0 - 0.004 : y1 + 0.004;
         drawXWindow(faceX, y0 + radius * 0.8, height * 0.55, 0.16, windowHeight);
+        drawXWindow(faceX, y1 - radius * 0.6, height * 0.55, 0.16, windowHeight);
         drawYWindow(x0 + radius * 0.8, faceY, height * 0.55, 0.16, windowHeight);
+        drawYWindow(x1 - radius * 0.6, faceY, height * 0.55, 0.16, windowHeight);
         worldPoly([[x - 0.1, faceY, 0.025], [x + 0.1, faceY, 0.025],
           [x + 0.1, faceY, 0.42], [x - 0.1, faceY, 0.42]], '#49372c', '#d0b784');
+        worldLine([x - 0.07, faceY, 0.36], [x + 0.07, faceY, 0.36], '#d4ba8a88', Math.max(0.7, scale));
         worldLine([x + 0.055, faceY, 0.21], [x + 0.075, faceY, 0.21], '#e7ca84', Math.max(1, 1.4 * scale));
+        const entranceY = faceY + (faceY < y ? -0.085 : 0.085);
+        worldPoly([[x - 0.15, faceY, 0.44], [x + 0.15, faceY, 0.44],
+          [x + 0.15, entranceY, 0.44], [x - 0.15, entranceY, 0.44]], '#c9b991', '#5b594b');
 
         if (type === 'cell') {
           for (const offset of [-0.045, 0.045]) {
             worldLine([faceX, y0 + radius * 0.8 + offset, height * 0.55 - 0.1],
               [faceX, y0 + radius * 0.8 + offset, height * 0.55 + 0.1], '#d8d0ad', Math.max(0.7, scale));
+            worldLine([faceX, y1 - radius * 0.6 + offset, height * 0.55 - 0.1],
+              [faceX, y1 - radius * 0.6 + offset, height * 0.55 + 0.1], '#d8d0ad', Math.max(0.7, scale));
           }
         } else if (type === 'infirmary') {
           const z = roofZ + 0.012;
@@ -1091,6 +1241,14 @@
         ctx.moveTo(cx + 1.5 * unit, cy - 1 * unit);
         ctx.lineTo(cx + 2 * unit - step, cy + 4.5 * unit);
         ctx.stroke();
+        ctx.strokeStyle = '#172824';
+        ctx.lineWidth = Math.max(1.5, unit * 1.8);
+        ctx.beginPath();
+        ctx.moveTo(cx - 2.8 * unit + step, cy + 4.5 * unit);
+        ctx.lineTo(cx - 0.9 * unit + step, cy + 4.5 * unit);
+        ctx.moveTo(cx + 1.2 * unit - step, cy + 4.5 * unit);
+        ctx.lineTo(cx + 3.1 * unit - step, cy + 4.5 * unit);
+        ctx.stroke();
         const uniform = ctx.createLinearGradient(cx - 4 * unit, cy - 9 * unit, cx + 4 * unit, cy);
         uniform.addColorStop(0, color);
         uniform.addColorStop(0.62, color);
@@ -1121,6 +1279,13 @@
           ctx.lineTo(cx + 3 * unit, cy - 4.5 * unit);
         }
         ctx.stroke();
+        ctx.strokeStyle = '#263d3b99';
+        ctx.lineWidth = Math.max(0.7, unit * 0.55);
+        ctx.beginPath();
+        ctx.moveTo(cx - 2.3 * unit, cy - 8.5 * unit);
+        ctx.lineTo(cx, cy - 7.3 * unit);
+        ctx.lineTo(cx + 2 * unit, cy - 8.5 * unit);
+        ctx.stroke();
         ctx.strokeStyle = '#583d32';
         ctx.lineWidth = Math.max(1, unit * 1.1);
         ctx.beginPath();
@@ -1135,6 +1300,10 @@
         ctx.fillStyle = skin;
         ctx.beginPath();
         ctx.arc(cx, cy - 11 * unit, 2.5 * unit, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#5c4a3a';
+        ctx.beginPath();
+        ctx.arc(cx, cy - 11.6 * unit, 2.5 * unit, Math.PI, Math.PI * 2);
         ctx.fill();
         if (character.type === 'guard') {
           ctx.fillStyle = '#355769';
@@ -1203,13 +1372,97 @@
           : randomWalkableTarget();
       }
 
+      const services = {
+        meal: ['In mensa', 'canteen'],
+        medical: ['Assistenza medica', 'infirmary'],
+        shower: ['Doccia', 'showers'],
+        rest: ['Riposo', null]
+      };
+
+      function serviceBuilding(character, service) {
+        return service === 'rest' ? (character.type === 'guard' ? 'guard' : 'cell') : services[service][1];
+      }
+
+      function serviceTarget(character, service) {
+        const type = serviceBuilding(character, service);
+        for (let y = 0; y < N; y++) {
+          for (let x = 0; x < N; x++) {
+            if (grid[y][x] !== type) continue;
+            const target = targetNearBuilding([x, y]);
+            if (target) return target;
+          }
+        }
+        return null;
+      }
+
+      function startRoutine(character) {
+        while (character.routine.length) {
+          const service = character.routine[0];
+          const target = serviceTarget(character, service);
+          if (target) {
+            character.activity = services[service][0] + ' (in viaggio)';
+            [character.targetX, character.targetY] = target;
+            return;
+          }
+          character.routine.shift();
+          msg(`${character.name}: ${services[service][0]} non disponibile, edificio mancante o senza accesso.`);
+        }
+        const fallback = character.type === 'guard'
+          ? [canGuard(character) ? 'Pattuglia' : 'Fuori turno', null]
+          : canWork(character) && findBuilding('workshop') ? ['Manutenzione', 'workshop'] : ['Passeggiata', null];
+        setActivity(character, ...fallback);
+      }
+
+      function queueService(character, service) {
+        if (character.routine.includes(service)) return false;
+        if (!serviceTarget(character, service)) return false;
+        if (service === 'meal') {
+          character.routine.unshift(service);
+          startRoutine(character);
+        } else {
+          character.routine.push(service);
+          if (character.routine.length === 1) startRoutine(character);
+        }
+        return true;
+      }
+
+      function finishService(character) {
+        const service = character.routine.shift();
+        const price = service === 'meal' ? 35 : service === 'medical' ? 100 : 0;
+        if (!serviceTarget(character, service)) {
+          msg(`${character.name}: ${services[service][0]} non disponibile, edificio senza accesso.`);
+        } else if (cash < price) {
+          msg(`${character.name}: ${services[service][0]} non disponibile, fondi insufficienti (€${price}).`);
+        } else if (service === 'meal' && character.hunger > 0) {
+          cash -= price;
+          character.hunger = Math.max(0, character.hunger - 40);
+          character.mood = Math.min(100, character.mood + 2);
+          dailyMeals++;
+        } else if (service === 'medical' && character.health < 100) {
+          cash -= price;
+          character.health = Math.min(100, character.health + 30);
+          dailyTreatments++;
+        } else if (service === 'shower') {
+          character.hygiene = Math.min(100, character.hygiene + 40);
+        } else if (service === 'rest') {
+          character.energy = Math.min(100, character.energy + 25);
+        }
+        startRoutine(character);
+      }
+
       function moveWalkers(delta) {
         let moved = false;
+        let serviced = false;
         [...inmates, ...staff].forEach(character => {
           const dx = character.targetX - character.x;
           const dy = character.targetY - character.y;
           const distance = Math.hypot(dx, dy);
-          if (distance < 0.08) {
+          if (distance < 0.000001) {
+            if (character.routine.length) {
+              finishService(character);
+              serviced = true;
+              return;
+            }
             if (character.activity === 'Passeggiata' || character.activity === 'Pattuglia') {
               [character.targetX, character.targetY] = randomWalkableTarget();
             }
@@ -1220,7 +1473,15 @@
           character.x += dx / distance * step;
           character.y += dy / distance * step;
           moved = true;
+          if (step === distance && character.routine.length) {
+            finishService(character);
+            serviced = true;
+          }
         });
+        if (serviced) {
+          update();
+          save(false);
+        }
         return moved;
       }
 
@@ -1291,7 +1552,10 @@
       }
 
       function save(show) {
-        const data = { grid, cash, prisoners, guards, day, reputation, feed, inmates, staff, nextCharacterId };
+        const data = {
+          grid, cash, prisoners, guards, day, dayTime, reputation, feed, inmates, staff,
+          nextCharacterId, progress: progress.toJSON(), dailyMeals, dailyTreatments
+        };
         try {
           localStorage.setItem('prisonManagerSave', JSON.stringify(data));
           if (show) toast('Partita salvata sul dispositivo');
@@ -1309,7 +1573,11 @@
           prisoners = Number.isFinite(data.prisoners) ? data.prisoners : prisoners;
           guards = Number.isFinite(data.guards) ? data.guards : guards;
           day = Number.isFinite(data.day) ? data.day : day;
+          dayTime = Number.isFinite(data.dayTime) && data.dayTime >= 0 && data.dayTime < DAY_SECONDS ? data.dayTime : 0;
           reputation = Number.isFinite(data.reputation) ? data.reputation : reputation;
+          progress = window.PrisonProgress.create(data.progress);
+          dailyMeals = Number.isSafeInteger(data.dailyMeals) && data.dailyMeals >= 0 ? data.dailyMeals : 0;
+          dailyTreatments = Number.isSafeInteger(data.dailyTreatments) && data.dailyTreatments >= 0 ? data.dailyTreatments : 0;
           feed = Array.isArray(data.feed) ? data.feed : feed;
           inmates = Array.isArray(data.inmates) ? data.inmates : [];
           staff = Array.isArray(data.staff) ? data.staff : [];
@@ -1356,6 +1624,20 @@
         renderSituation();
       }
 
+      function openGoals() {
+        paused = true;
+        stopAnimation();
+        document.getElementById('goalsMenu').hidden = false;
+        renderGoals();
+      }
+
+      function closeGoals() {
+        document.getElementById('goalsMenu').hidden = true;
+        paused = false;
+        update();
+        startAnimation();
+      }
+
       function closeSituation() {
         document.getElementById('situationMenu').hidden = true;
         paused = false;
@@ -1375,6 +1657,7 @@
         document.getElementById('restartConfirm').hidden = true;
         document.getElementById('characterMenu').hidden = true;
         document.getElementById('situationMenu').hidden = true;
+        document.getElementById('goalsMenu').hidden = true;
         paused = false;
         update();
         startAnimation();
@@ -1389,7 +1672,11 @@
         reputation = 0;
         selected = 'cell';
         paused = false;
-        tick = 0;
+        dayTime = 0;
+        saveTime = 0;
+        progress = window.PrisonProgress.create();
+        dailyMeals = 0;
+        dailyTreatments = 0;
         inmates = [];
         staff = [];
         nextCharacterId = 1;
@@ -1442,7 +1729,7 @@
         }
         if (action === 'shift') {
           character.onDuty = !character.onDuty;
-          setActivity(character, character.onDuty ? 'Pattuglia' : 'Fuori turno', character.onDuty ? null : 'guard');
+          if (!character.routine.length) setActivity(character, character.onDuty ? 'Pattuglia' : 'Fuori turno', character.onDuty ? null : 'guard');
           changeCharacter(character, { onDuty: character.onDuty }, `${character.name}: ${character.onDuty ? 'turno assegnato' : 'fuori turno'}.`);
           return;
         }
@@ -1459,9 +1746,15 @@
             toast('Fondi insufficienti: servono €35');
             return;
           }
-          cash -= 35;
-          character.hunger = Math.max(0, character.hunger - 40);
-          changeCharacter(character, { hunger: character.hunger }, `Pasto servito a ${character.name}.`);
+          if (character.routine.includes('meal')) {
+            toast(`Pasto già programmato per ${character.name}.`);
+            return;
+          }
+          if (!queueService(character, 'meal')) {
+            toast('Mensa non accessibile: libera una casella adiacente.');
+            return;
+          }
+          changeCharacter(character, {}, `${character.name} è diretto in mensa; €35 all'arrivo.`);
           return;
         }
         if (action === 'shower') {
@@ -1473,8 +1766,11 @@
             toast(`${character.name} è già in ordine`);
             return;
           }
-          character.hygiene = Math.min(100, character.hygiene + 40);
-          changeCharacter(character, { hygiene: character.hygiene }, `${character.name} ha fatto una doccia.`);
+          if (!queueService(character, 'shower')) {
+            toast('Doccia già programmata o edificio non accessibile.');
+            return;
+          }
+          changeCharacter(character, {}, `Doccia programmata per ${character.name}.`);
           return;
         }
         if (action === 'medical') {
@@ -1490,9 +1786,11 @@
             toast('Fondi insufficienti: servono €100');
             return;
           }
-          cash -= 100;
-          character.health = Math.min(100, character.health + 30);
-          changeCharacter(character, { health: character.health }, `${character.name} ha ricevuto assistenza medica.`);
+          if (!queueService(character, 'medical')) {
+            toast('Cura già programmata o infermeria non accessibile.');
+            return;
+          }
+          changeCharacter(character, {}, `Cura programmata per ${character.name}; €100 all'arrivo.`);
           return;
         }
         if (action === 'rest') {
@@ -1505,9 +1803,11 @@
             toast(`${character.name} è già riposato`);
             return;
           }
-          character.energy = Math.min(100, character.energy + 25);
-          setActivity(character, 'Riposo', building);
-          changeCharacter(character, { energy: character.energy }, `${character.name} si è riposato.`);
+          if (!queueService(character, 'rest')) {
+            toast('Riposo già programmato o edificio non accessibile.');
+            return;
+          }
+          changeCharacter(character, {}, `Riposo programmato per ${character.name}.`);
         }
       }
 
@@ -1681,6 +1981,11 @@
         save(false);
       });
       document.getElementById('peopleMenu').addEventListener('click', openCharacters);
+      document.getElementById('goalsButton').addEventListener('click', openGoals);
+      document.getElementById('closeGoals').addEventListener('click', closeGoals);
+      document.getElementById('goalsMenu').addEventListener('click', event => {
+        if (event.target.id === 'goalsMenu') closeGoals();
+      });
       document.getElementById('closeCharacterMenu').addEventListener('click', closeCharacters);
       document.getElementById('characterMenu').addEventListener('click', event => {
         if (event.target.id === 'characterMenu') closeCharacters();
@@ -1697,6 +2002,8 @@
       document.getElementById('resumeGame').addEventListener('click', resumeGame);
       document.getElementById('pauseSave').addEventListener('click', () => save(true));
       document.getElementById('audioToggle').addEventListener('click', toggleAmbientAudio);
+      document.getElementById('audioVolume').addEventListener('input', applyAudioVolume);
+      document.getElementById('audioVolume').addEventListener('change', saveAudioVolume);
       document.addEventListener('visibilitychange', () => {
         if (document.hidden) stopAmbientAudio();
       });
@@ -1714,10 +2021,12 @@
       document.getElementById('speedUp').addEventListener('click', () => changeGameSpeed(1));
 
       load();
+      loadAudioVolume();
       renderFeed();
       document.addEventListener('keydown', event => {
         if (event.key === 'Escape') {
-          if (!document.getElementById('pauseMenu').hidden || !document.getElementById('characterMenu').hidden || !document.getElementById('situationMenu').hidden) {
+          if (!document.getElementById('pauseMenu').hidden || !document.getElementById('characterMenu').hidden ||
+              !document.getElementById('situationMenu').hidden || !document.getElementById('goalsMenu').hidden) {
             resumeGame();
           } else {
             openPauseMenu();
@@ -1729,13 +2038,8 @@
         else if (event.key === '+' || event.key === '=') changeZoom(0.1);
         else if (event.key === '-' || event.key === '_') changeZoom(-0.1);
       });
-      setInterval(() => {
-        if (paused) return;
-        tick += gameSpeed;
-        if (tick < 12) return;
-        tick -= 12;
+      function completeDay() {
         day++;
-        const hasCanteen = grid.flat().includes('canteen');
         const hasYard = !!findBuilding('yard');
         const hasShowers = !!findBuilding('showers');
         const hasInfirmary = !!findBuilding('infirmary');
@@ -1745,50 +2049,27 @@
         const activeGuards = new Set(staff.filter(canGuard));
         const { income, upkeep, workIncome } = dailyEconomy();
         cash += income - upkeep;
-        const activities = new Map();
-        let meals = 0;
-        let treatments = 0;
         let missedMeals = 0;
         people.forEach(character => {
           character.hunger = Math.min(100, character.hunger + 14);
           character.hygiene = Math.max(0, character.hygiene - 10);
           const effort = workers.has(character) ? 18 : activeGuards.has(character) ? 14 : 0;
           character.energy = Math.max(0, Math.min(100, character.energy + 6 - effort));
-          if (character.hunger >= 35 && hasCanteen) {
-            if (cash >= 35) {
-              cash -= 35;
-              character.hunger = Math.max(0, character.hunger - 40);
-              character.mood = Math.min(100, character.mood + 2);
-              meals++;
-              activities.set(character, ['In mensa', 'canteen']);
-            } else missedMeals++;
+          if (character.hunger >= 35 && !character.routine.includes('meal')) {
+            if (!queueService(character, 'meal')) missedMeals++;
           }
         });
         people.forEach(character => {
-          if (hasInfirmary && character.health < 60 && cash >= 100) {
-            cash -= 100;
-            character.health = Math.min(100, character.health + 30);
-            treatments++;
-            if (!activities.has(character)) activities.set(character, ['Assistenza medica', 'infirmary']);
-          }
-          if (hasShowers && character.hygiene < 55) {
-            character.hygiene = Math.min(100, character.hygiene + 40);
-            if (!activities.has(character)) activities.set(character, ['Doccia', 'showers']);
-          }
+          if (hasInfirmary && character.health < 60 && cash >= 100) queueService(character, 'medical');
+          if (hasShowers && character.hygiene < 55) queueService(character, 'shower');
           const restBuilding = character.type === 'guard' ? 'guard' : 'cell';
-          if (character.energy < 45 && findBuilding(restBuilding)) {
-            character.energy = Math.min(100, character.energy + 25);
-            if (!activities.has(character)) activities.set(character, ['Riposo', restBuilding]);
-          }
+          if (character.energy < 45 && findBuilding(restBuilding)) queueService(character, 'rest');
           const moodChange = (hasYard ? 3 : 0) - (character.hunger > 65 ? 6 : 0) - (character.hygiene < 30 ? 4 : 0) - (character.energy < 25 ? 3 : 0);
           character.mood = Math.max(0, Math.min(100, character.mood + moodChange));
           character.health = Math.max(0, Math.min(100, character.health - (character.hunger > 85 || character.hygiene < 15 ? 4 : 0)));
-          const fallback = workers.has(character) ? ['Manutenzione', 'workshop']
-            : character.type === 'guard' ? [activeGuards.has(character) ? 'Pattuglia' : 'Fuori turno', null]
-            : ['Passeggiata', null];
-          setActivity(character, ...(activities.get(character) || fallback));
+          if (!character.routine.length) startRoutine(character);
         });
-        msg(`Fine giornata: +€${income}${workIncome ? ` (lavoro €${workIncome})` : ''}, -€${upkeep} spese; pasti ${meals} (€${meals * 35}), cure ${treatments} (€${treatments * 100}).${missedMeals ? ` Pasti non serviti per fondi insufficienti: ${missedMeals}.` : ''}`);
+        msg(`Fine giornata: +€${income}${workIncome ? ` (lavoro €${workIncome})` : ''}, -€${upkeep} spese.${missedMeals ? ` Pasti non programmati: mensa mancante o non accessibile (${missedMeals}).` : ''}`);
         const averageMood = inmates.length ? inmates.reduce((sum, character) => sum + character.mood, 0) / inmates.length : 70;
         const averageHunger = inmates.length ? inmates.reduce((sum, character) => sum + character.hunger, 0) / inmates.length : 0;
         const previousReputation = reputation;
@@ -1800,12 +2081,19 @@
           msg('Tensione alta: servono più guardie e maggiore attenzione al benessere!');
           cash = Math.max(0, cash - 250);
         }
-        if (prisoners > 0 && !hasCanteen) {
-          msg('Attenzione: manca una mensa. La fame e la tensione stanno aumentando.');
+        const completion = progress.completeDay({
+          day: day - 1, prisoners, guards, cash, reputation,
+          meals: dailyMeals, treatments: dailyTreatments, workIncome
+        });
+        dailyMeals = 0;
+        dailyTreatments = 0;
+        cash += completion.reward;
+        if (completion.completed.length) {
+          msg(`Obiettivo completato: ${completion.completed.join(', ')}. Premio €${completion.reward}.`);
         }
         update();
         save(false);
-      }, 1000);
+      }
       window.addEventListener('resize', () => {
         dims();
         render();
@@ -1818,10 +2106,26 @@
       let lastRender = 0;
       function animate(now) {
         animationFrame = 0;
-        const delta = Math.min(0.05, (now - lastFrame) / 1000);
+        const delta = Math.min(0.25, Math.max(0, (now - lastFrame) / 1000)) * gameSpeed;
         lastFrame = now;
         if (paused) return;
-        const moved = moveWalkers(delta * gameSpeed);
+        let remaining = delta;
+        let moved = false;
+        while (remaining > 0.0000001) {
+          const step = Math.min(remaining, 0.05, DAY_SECONDS - dayTime);
+          moved = moveWalkers(step) || moved;
+          dayTime += step;
+          remaining -= step;
+          if (dayTime >= DAY_SECONDS - 0.0000001) {
+            dayTime = 0;
+            completeDay();
+          }
+        }
+        saveTime += delta;
+        if (saveTime >= 5) {
+          saveTime = 0;
+          save(false);
+        }
         if (moved && now - lastRender >= 1000 / 30) {
           render();
           lastRender = now;
