@@ -26,7 +26,7 @@ function setup(options = {}) {
     constructor() {
       this.state = "suspended";
       this.currentTime = 0;
-      this.destination = {};
+      this.destination = { inputs: [] };
       this.nodes = [];
       this.resumeCalls = 0;
       this.closeCalls = 0;
@@ -44,15 +44,23 @@ function setup(options = {}) {
 
     createNode(oscillator) {
       const node = {
+        inputs: [],
         gain: {
           value: 0,
-          setValueAtTime() {},
-          linearRampToValueAtTime() {}
+          inputs: [],
+          events: [],
+          setValueAtTime(value, time) { this.events.push({ value, time }); },
+          linearRampToValueAtTime(value, time) { this.events.push({ value, time }); },
+          setTargetAtTime(value, time, timeConstant) {
+            this.target = { value, time, timeConstant };
+            this.value = value;
+          }
         },
         frequency: { value: 0 },
-        connect() {},
+        connect(target) { target.inputs.push(this); },
         disconnect() { this.disconnected = true; }
       };
+      node.oscillator = oscillator;
       if (oscillator) {
         node.start = function () { this.started = true; };
         node.stop = function () {
@@ -86,12 +94,102 @@ function setup(options = {}) {
   return { audio: window.PrisonAmbientAudio, contexts };
 }
 
+function sample(node, time) {
+  if (node.oscillator) {
+    return node.started ? Math.sin(2 * Math.PI * node.frequency.value * time) : 0;
+  }
+  const input = node.inputs.reduce((sum, source) => sum + sample(source, time), 0);
+  if (!node.gain) return input;
+  const param = node.gain;
+  let value = param.value;
+  if (param.events.length) {
+    const first = param.events[0];
+    const last = param.events[param.events.length - 1];
+    const position = Math.max(0, Math.min(1, (time - first.time) / (last.time - first.time)));
+    value = first.value + (last.value - first.value) * position;
+  }
+  value += param.inputs.reduce((sum, source) => sum + sample(source, time), 0);
+  return input * value;
+}
+
+test("emette effettivamente toni medi con ampiezza prudente e attacco graduale", async () => {
+  const { audio, contexts } = setup();
+  await audio.start();
+  const destination = contexts[0].destination;
+  const sampleRate = 12000;
+  const count = sampleRate;
+  const samples = Array.from({ length: count }, (_, i) =>
+    sample(destination, 3 + i / sampleRate)
+  );
+  const rms = Math.sqrt(samples.reduce((sum, value) => sum + value * value, 0) / count);
+  const peak = Math.max(...samples.map(Math.abs));
+  assert.ok(rms > 0.02 && rms < 0.08, `RMS ${rms}`);
+  assert.ok(peak < 0.15, `picco ${peak}`);
+  for (const frequency of [440, 554.37, 659.25]) {
+    let real = 0;
+    let imaginary = 0;
+    samples.forEach((value, i) => {
+      const phase = 2 * Math.PI * frequency * i / sampleRate;
+      real += value * Math.cos(phase);
+      imaginary += value * Math.sin(phase);
+    });
+    const amplitude = 2 * Math.hypot(real, imaginary) / count;
+    assert.ok(amplitude > 0.01, `${frequency} Hz: ${amplitude}`);
+  }
+  assert.equal(sample(destination, 0), 0);
+  const initialPeak = Math.max(...Array.from({ length: 1200 }, (_, i) =>
+    Math.abs(sample(destination, i / sampleRate))
+  ));
+  assert.ok(initialPeak < peak * 0.1, `attacco ${initialPeak}`);
+  await audio.stop();
+});
+
 test("è inizialmente disattivato e stop senza avvio è innocuo", async () => {
   const { audio, contexts } = setup();
   assert.equal(audio.isPlaying(), false);
   await audio.stop();
   assert.equal(audio.isPlaying(), false);
   assert.equal(contexts.length, 0);
+});
+
+test("il volume si applica subito, anche durante l'avvio, e persiste dopo stop", async () => {
+  const gate = deferred();
+  const { audio, contexts } = setup({ resumeGate: gate });
+  assert.equal(audio.getVolume(), 0.8);
+  audio.setVolume(0.5);
+  const starting = audio.start();
+  const context = contexts[0];
+  const output = context.destination.inputs[0];
+  assert.equal(output.gain.value, 0.5);
+  context.currentTime = 1;
+  audio.setVolume(0);
+  assert.equal(audio.getVolume(), 0);
+  assert.equal(output.gain.target.value, 0);
+  assert.equal(output.gain.target.time, 1);
+  assert.ok(output.gain.target.timeConstant > 0 && output.gain.target.timeConstant <= 0.05);
+  gate.resolve();
+  await starting;
+  assert.equal(sample(context.destination, 3), 0);
+  audio.setVolume(1);
+  assert.equal(output.gain.target.value, 1);
+  assert.notEqual(sample(context.destination, 3.001), 0);
+  await audio.stop();
+  assert.equal(audio.getVolume(), 1);
+  await audio.start();
+  assert.equal(contexts[1].destination.inputs[0].gain.value, 1);
+  await audio.stop();
+});
+
+test("rifiuta volumi non validi senza modificare il volume corrente", async () => {
+  const { audio, contexts } = setup();
+  await audio.start();
+  const output = contexts[0].destination.inputs[0];
+  for (const value of [-0.01, 1.01, NaN, Infinity, -Infinity, "0.5", null, undefined]) {
+    assert.throws(() => audio.setVolume(value), /Volume non valido/);
+    assert.equal(audio.getVolume(), 0.8);
+    assert.equal(output.gain.value, 0.8);
+  }
+  await audio.stop();
 });
 
 test("avvia e arresta l'audio, liberando le risorse", async () => {
