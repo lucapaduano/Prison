@@ -4,6 +4,8 @@ Gioco gestionale offline in italiano, con visuale isometrica 3D disegnata su can
 
 Ogni giornata dura 60 secondi a velocità 1×. Personaggi, pause e servizi seguono le velocità 0,5×, 1×, 2× e 4×. Quando hanno bisogno, detenuti e guardie si muovono verso pasti, cure, docce o riposo; pasti (€35) e cure (€100) vengono applicati e addebitati solo all'arrivo. Dal menu Personaggi puoi controllare i bisogni, intervenire manualmente, assegnare detenuti all'officina e mettere le guardie in servizio o fuori turno. La Biblioteca migliora ogni giorno l'umore; il Centro formazione aumenta i ricavi dei lavoratori idonei da €15 a €20. Le guardie fuori turno recuperano energia ma non contribuiscono alla sicurezza.
 
+I detenuti passeggiano vicino al cortile accessibile, o alle celle se non c'è un cortile; i lavoratori raggiungono l'officina. Le guardie seguono un percorso di pattuglia oppure si fermano presso il blocco guardie fuori turno. I percorsi evitano gli edifici: un servizio isolato senza un accesso raggiungibile non è disponibile.
+
 Il menu **Obiettivi** mostra il livello, l'esperienza e tre incarichi alla volta. Completandoli ottieni premi e nuovi obiettivi: i livelli continuano senza un traguardo finale, con nuove varianti di incarichi. Biblioteca e Centro formazione si sbloccano ai livelli 3 e 5; docce e officina restano legate alla fama. Ogni livello aumenta di €5 il sussidio giornaliero per detenuto. La mappa resta di 9×9 celle.
 
 Nel menu pausa puoi attivare la nuova melodia originale generata offline, disattivata inizialmente, e regolarne il volume. Anche i tasti fisici controllano il volume multimediale. Il suono si interrompe quando l'app passa in secondo piano e può essere riattivato dal menu.

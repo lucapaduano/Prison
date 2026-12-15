@@ -681,12 +681,12 @@
       let cameraRotation = 0;
       let hoverTile = null;
       let animationFrame = 0;
+      const navigation = new WeakMap();
 
       function makeCharacter(type) {
         const index = nextCharacterId++;
         const name = `${firstNames[(index - 1) % firstNames.length]} ${lastNames[Math.floor((index - 1) / firstNames.length) % lastNames.length]}`;
-        const x = Math.random() * (N - 1);
-        const y = Math.random() * (N - 1);
+        const [x, y] = spawnPoint(type, type === 'guard' ? staff.length : inmates.length);
         return {
           id: `${type}-${index}`,
           type,
@@ -699,10 +699,9 @@
           energy: 75 + Math.floor(Math.random() * 26),
           working: false,
           onDuty: true,
-          activity: 'Passeggiata',
+          activity: type === 'guard' ? 'Pattuglia' : 'Passeggiata',
           x, y,
-          targetX: Math.random() * (N - 1),
-          targetY: Math.random() * (N - 1)
+          targetX: x, targetY: y
         };
       }
 
@@ -717,12 +716,16 @@
         if (typeof character.working !== 'boolean') character.working = false;
         if (typeof character.onDuty !== 'boolean') character.onDuty = true;
         if (typeof character.activity !== 'string') character.activity = 'Passeggiata';
-        if (!Number.isFinite(character.x)) character.x = Math.random() * (N - 1);
-        if (!Number.isFinite(character.y)) character.y = Math.random() * (N - 1);
-        if (!Number.isFinite(character.targetX)) character.targetX = Math.random() * (N - 1);
-        if (!Number.isFinite(character.targetY)) character.targetY = Math.random() * (N - 1);
         if (!Array.isArray(character.routine)) character.routine = [];
         character.routine = character.routine.filter(item => ['meal', 'medical', 'shower', 'rest'].includes(item));
+        if (!navigation.has(character)) {
+          navigation.set(character, { waypoint: 0 });
+          if (!Number.isFinite(character.x) || !Number.isFinite(character.y)) {
+            [character.x, character.y] = spawnPoint(type);
+          }
+          recoverPosition(character, true);
+          startRoutine(character);
+        }
       }
 
       function syncCharacters() {
@@ -1363,38 +1366,159 @@
         return null;
       }
 
-      function randomWalkableTarget() {
-        const options = [];
-        for (let y = 0; y < N; y++) {
-          for (let x = 0; x < N; x++) {
-            if (grid[y][x] === 'empty') options.push([x, y]);
+      const directions = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+      const walkable = (x, y) => x >= 0 && y >= 0 && x < N && y < N && grid[y][x] === 'empty';
+      const tileKey = (x, y) => y * N + x;
+
+      function occupied(x, y, except) {
+        return [...inmates, ...staff].some(character => character !== except &&
+          Number.isFinite(character.x) && Number.isFinite(character.y) &&
+          Math.round(character.x) === x && Math.round(character.y) === y);
+      }
+
+      function nearestEmpty(x, y, except, avoidOccupied = false) {
+        let best = null;
+        let distance = Infinity;
+        let fallback = null;
+        let fallbackDistance = Infinity;
+        for (let row = 0; row < N; row++) {
+          for (let col = 0; col < N; col++) {
+            const candidate = Math.abs(col - x) + Math.abs(row - y);
+            if (!walkable(col, row)) continue;
+            if (candidate < fallbackDistance) {
+              fallback = [col, row];
+              fallbackDistance = candidate;
+            }
+            if (avoidOccupied && occupied(col, row, except)) continue;
+            if (candidate < distance) {
+              best = [col, row];
+              distance = candidate;
+            }
           }
         }
-        const [x, y] = options.length
-          ? options[Math.floor(Math.random() * options.length)]
-          : [Math.random() * (N - 1), Math.random() * (N - 1)];
-        return [Math.max(0, Math.min(N - 1, x + (Math.random() - 0.5) * 0.5)),
-          Math.max(0, Math.min(N - 1, y + (Math.random() - 0.5) * 0.5))];
+        return best || fallback;
       }
 
-      function targetNearBuilding(building) {
-        const [x, y] = building;
-        const options = [[x - 0.65, y], [x + 0.65, y], [x, y - 0.65], [x, y + 0.65]]
-          .filter(([targetX, targetY]) => {
-            if (targetX < 0 || targetY < 0 || targetX >= N || targetY >= N) return false;
-            const row = grid[Math.round(targetY)];
-            return row && row[Math.round(targetX)] === 'empty';
-          });
-        if (!options.length) return null;
-        return options[Math.floor(Math.random() * options.length)];
+      function spawnPoint(type, slot = 0) {
+        const building = findBuilding(type === 'guard' ? 'guard' : 'cell');
+        const [baseX, baseY] = building || [0, 0];
+        const positions = [];
+        for (let y = 0; y < N; y++) {
+          for (let x = 0; x < N; x++) {
+            if (walkable(x, y) && !occupied(x, y)) positions.push([x, y]);
+          }
+        }
+        positions.sort((a, b) =>
+          Math.abs(a[0] - baseX) + Math.abs(a[1] - baseY) -
+          Math.abs(b[0] - baseX) - Math.abs(b[1] - baseY) ||
+          a[1] - b[1] || a[0] - b[0]);
+        return positions[Math.min(slot, positions.length - 1)] || nearestEmpty(baseX, baseY) || [0, 0];
       }
 
-      function setActivity(character, activity, buildingType) {
+      // Old saves or construction can leave a walker inside a building.
+      function recoverPosition(character, avoidOccupied = false) {
+        const x = Math.max(0, Math.min(N - 1, Math.round(character.x)));
+        const y = Math.max(0, Math.min(N - 1, Math.round(character.y)));
+        if (character.x >= 0 && character.x <= N - 1 && character.y >= 0 && character.y <= N - 1 &&
+            walkable(x, y) && !(avoidOccupied && occupied(x, y, character))) return true;
+        const empty = nearestEmpty(x, y, character, avoidOccupied);
+        if (!empty) return false;
+        [character.x, character.y] = empty;
+        return true;
+      }
+
+      function reachableFrom(character) {
+        const start = [Math.round(character.x), Math.round(character.y)];
+        const queue = [start];
+        const previous = new Map([[tileKey(...start), null]]);
+        for (let i = 0; i < queue.length; i++) {
+          const [x, y] = queue[i];
+          for (const [dx, dy] of directions) {
+            const nx = x + dx, ny = y + dy, key = tileKey(nx, ny);
+            if (walkable(nx, ny) && !previous.has(key)) {
+              previous.set(key, [x, y]);
+              queue.push([nx, ny]);
+            }
+          }
+        }
+        return { queue, previous };
+      }
+
+      function buildingTargets(type, reachable) {
+        const result = [];
+        for (let y = 0; y < N; y++) {
+          for (let x = 0; x < N; x++) {
+            if (grid[y][x] !== type) continue;
+            for (const [dx, dy] of directions) {
+              const nx = x + dx, ny = y + dy;
+              if (walkable(nx, ny) && reachable.has(tileKey(nx, ny)) &&
+                  !result.some(point => point[0] === nx && point[1] === ny)) result.push([nx, ny]);
+            }
+          }
+        }
+        return result;
+      }
+
+      function serviceTarget(character, service) {
+        if (!recoverPosition(character)) return null;
+        const reachable = reachableFrom(character);
+        const targets = buildingTargets(serviceBuilding(character, service), reachable.previous);
+        return reachable.queue.find(([x, y]) => targets.some(point => point[0] === x && point[1] === y)) || null;
+      }
+
+      function activityTargets(character, activity) {
+        if (!recoverPosition(character)) return [];
+        const reachable = reachableFrom(character);
+        const closest = (x, y) => reachable.queue.reduce((best, point) => {
+          const distance = Math.abs(point[0] - x) + Math.abs(point[1] - y);
+          const bestDistance = Math.abs(best[0] - x) + Math.abs(best[1] - y);
+          return distance < bestDistance || (distance === bestDistance &&
+            (point[1] < best[1] || (point[1] === best[1] && point[0] < best[0]))) ? point : best;
+        });
+        if (activity === 'Pattuglia') {
+          return [[1, 1], [N - 2, 1], [N - 2, N - 2], [1, N - 2]]
+            .map(([x, y]) => closest(x, y))
+            .filter((point, index, list) => list.findIndex(other => other[0] === point[0] && other[1] === point[1]) === index);
+        }
+        const type = activity === 'Manutenzione' ? 'workshop' : activity === 'Fuori turno' ? 'guard' : null;
+        let targets = type ? buildingTargets(type, reachable.previous) :
+          buildingTargets('yard', reachable.previous);
+        if (!targets.length && !type) targets = buildingTargets('cell', reachable.previous);
+        if (targets.length && !type) {
+          const anchor = reachable.queue.find(([x, y]) => targets.some(point => point[0] === x && point[1] === y));
+          const buildingType = grid.flat().includes('yard') && buildingTargets('yard', reachable.previous).length ? 'yard' : 'cell';
+          const building = directions.map(([dx, dy]) => [anchor[0] + dx, anchor[1] + dy])
+            .find(([x, y]) => x >= 0 && y >= 0 && x < N && y < N && grid[y][x] === buildingType);
+          targets = directions.map(([dx, dy]) => [building[0] + dx, building[1] + dy])
+            .filter(([x, y]) => walkable(x, y) && reachable.previous.has(tileKey(x, y)));
+        }
+        if (!targets.length) {
+          const [x, y] = spawnPoint(character.type);
+          targets = [closest(x, y)];
+          if (!type) {
+            for (const [dx, dy] of directions) {
+              if (walkable(x + dx, y + dy) && reachable.previous.has(tileKey(x + dx, y + dy))) targets.push([x + dx, y + dy]);
+            }
+          }
+        }
+        return targets;
+      }
+
+      function characterOrder(character) {
+        const match = /-(\d+)$/.exec(character.id);
+        return match ? Math.max(0, Number(match[1]) - 1) : 0;
+      }
+
+      function setActivity(character, activity) {
         character.activity = activity;
-        const building = buildingType && findBuilding(buildingType);
-        [character.targetX, character.targetY] = building
-          ? (targetNearBuilding(building) || building)
-          : randomWalkableTarget();
+        const state = navigation.get(character);
+        state.path = null;
+        state.arrived = false;
+        const targets = activityTargets(character, activity);
+        if (targets.length) {
+          state.waypoint = characterOrder(character) % targets.length;
+          [character.targetX, character.targetY] = targets[state.waypoint];
+        }
       }
 
       const services = {
@@ -1408,18 +1532,6 @@
         return service === 'rest' ? (character.type === 'guard' ? 'guard' : 'cell') : services[service][1];
       }
 
-      function serviceTarget(character, service) {
-        const type = serviceBuilding(character, service);
-        for (let y = 0; y < N; y++) {
-          for (let x = 0; x < N; x++) {
-            if (grid[y][x] !== type) continue;
-            const target = targetNearBuilding([x, y]);
-            if (target) return target;
-          }
-        }
-        return null;
-      }
-
       function startRoutine(character) {
         while (character.routine.length) {
           const service = character.routine[0];
@@ -1427,15 +1539,17 @@
           if (target) {
             character.activity = services[service][0] + ' (in viaggio)';
             [character.targetX, character.targetY] = target;
+            navigation.get(character).path = null;
+            navigation.get(character).arrived = false;
             return;
           }
           character.routine.shift();
           msg(`${character.name}: ${services[service][0]} non disponibile, edificio mancante o senza accesso.`);
         }
         const fallback = character.type === 'guard'
-          ? [canGuard(character) ? 'Pattuglia' : 'Fuori turno', null]
-          : canWork(character) && findBuilding('workshop') ? ['Manutenzione', 'workshop'] : ['Passeggiata', null];
-        setActivity(character, ...fallback);
+          ? (canGuard(character) ? 'Pattuglia' : 'Fuori turno')
+          : canWork(character) && findBuilding('workshop') ? 'Manutenzione' : 'Passeggiata';
+        setActivity(character, fallback);
       }
 
       function queueService(character, service) {
@@ -1478,29 +1592,64 @@
       function moveWalkers(delta) {
         let moved = false;
         let serviced = false;
+        const layout = grid.flat().join(',');
         [...inmates, ...staff].forEach(character => {
-          const dx = character.targetX - character.x;
-          const dy = character.targetY - character.y;
+          const state = navigation.get(character);
+          if (!recoverPosition(character)) return;
+          if (state.layout !== undefined && state.layout !== layout) startRoutine(character);
+          state.layout = layout;
+          const destination = `${character.targetX},${character.targetY}`;
+          if (state.arrived && state.destination === destination) return;
+          if (state.destination !== destination || !state.path) {
+            state.arrived = false;
+            const reachable = reachableFrom(character);
+            const target = [character.targetX, character.targetY];
+            const key = tileKey(...target);
+            if (!walkable(...target) || !reachable.previous.has(key)) {
+              startRoutine(character);
+              state.path = null;
+              state.destination = null;
+              return;
+            }
+            const path = [target];
+            let current = target;
+            while (reachable.previous.get(tileKey(...current))) {
+              current = reachable.previous.get(tileKey(...current));
+              path.push(current);
+            }
+            state.path = path.reverse();
+            if (state.path.length > 1 && character.x === state.path[0][0] && character.y === state.path[0][1]) state.path.shift();
+            state.destination = destination;
+          }
+          const point = state.path[0];
+          const dx = point[0] - character.x;
+          const dy = point[1] - character.y;
           const distance = Math.hypot(dx, dy);
-          if (distance < 0.000001) {
+          const speed = character.type === 'guard' ? 0.42 : 0.32;
+          const step = Math.min(distance, speed * delta);
+          if (distance > 0) {
+            character.x += dx / distance * step;
+            character.y += dy / distance * step;
+            moved = true;
+          }
+          if (distance <= step + 0.0000001) {
+            [character.x, character.y] = point;
+            state.path.shift();
+            if (state.path.length) return;
+            state.path = null;
+            state.arrived = true;
             if (character.routine.length) {
               finishService(character);
               serviced = true;
               return;
             }
             if (character.activity === 'Passeggiata' || character.activity === 'Pattuglia') {
-              [character.targetX, character.targetY] = randomWalkableTarget();
+              const targets = activityTargets(character, character.activity);
+              if (targets.length) {
+                state.waypoint = (state.waypoint + 1) % targets.length;
+                [character.targetX, character.targetY] = targets[state.waypoint];
+              }
             }
-            return;
-          }
-          const speed = character.type === 'guard' ? 0.42 : 0.32;
-          const step = Math.min(distance, speed * delta);
-          character.x += dx / distance * step;
-          character.y += dy / distance * step;
-          moved = true;
-          if (step === distance && character.routine.length) {
-            finishService(character);
-            serviced = true;
           }
         });
         if (serviced) {
@@ -1746,6 +1895,7 @@
             return;
           }
           character.working = !character.working;
+          if (!character.routine.length) startRoutine(character);
           const message = character.working
             ? `${character.name} è assegnato alla manutenzione (fino a €${findBuilding('training') ? 20 : 15} al giorno).`
             : `${character.name} è stato rimosso dal turno di manutenzione.`;
@@ -1754,7 +1904,7 @@
         }
         if (action === 'shift') {
           character.onDuty = !character.onDuty;
-          if (!character.routine.length) setActivity(character, character.onDuty ? 'Pattuglia' : 'Fuori turno', character.onDuty ? null : 'guard');
+          if (!character.routine.length) startRoutine(character);
           changeCharacter(character, { onDuty: character.onDuty }, `${character.name}: ${character.onDuty ? 'turno assegnato' : 'fuori turno'}.`);
           return;
         }
