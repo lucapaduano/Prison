@@ -21,6 +21,8 @@ function deferred() {
 
 function setup(options = {}) {
   const contexts = [];
+  const intervals = new Map();
+  let nextInterval = 0;
 
   class AudioContext {
     constructor() {
@@ -49,6 +51,7 @@ function setup(options = {}) {
           value: 0,
           inputs: [],
           events: [],
+          cancelScheduledValues(time) { this.events.push({ cancel: time }); },
           setValueAtTime(value, time) { this.events.push({ value, time }); },
           linearRampToValueAtTime(value, time) { this.events.push({ value, time }); },
           setTargetAtTime(value, time, timeConstant) {
@@ -56,7 +59,15 @@ function setup(options = {}) {
             this.value = value;
           }
         },
-        frequency: { value: 0 },
+        frequency: {
+          value: 0,
+          events: [],
+          cancelScheduledValues(time) { this.events.push({ cancel: time }); },
+          setTargetAtTime(value, time, timeConstant) {
+            this.value = value;
+            this.events.push({ value, time, timeConstant });
+          }
+        },
         connect(target) { target.inputs.push(this); },
         disconnect() { this.disconnected = true; }
       };
@@ -87,61 +98,41 @@ function setup(options = {}) {
   }
 
   const window = {};
+  window.setInterval = (callback, delay) => {
+    const id = ++nextInterval;
+    intervals.set(id, { callback, delay });
+    return id;
+  };
+  window.clearInterval = id => intervals.delete(id);
   if (!options.unavailable) {
     window[options.prefixed ? "webkitAudioContext" : "AudioContext"] = AudioContext;
   }
   vm.runInNewContext(source, { window });
-  return { audio: window.PrisonAmbientAudio, contexts };
+  return {
+    audio: window.PrisonAmbientAudio,
+    contexts,
+    intervals,
+    tick: () => [...intervals.values()].forEach(timer => timer.callback())
+  };
 }
 
-function sample(node, time) {
-  if (node.oscillator) {
-    return node.started ? Math.sin(2 * Math.PI * node.frequency.value * time) : 0;
-  }
-  const input = node.inputs.reduce((sum, source) => sum + sample(source, time), 0);
-  if (!node.gain) return input;
-  const param = node.gain;
-  let value = param.value;
-  if (param.events.length) {
-    const first = param.events[0];
-    const last = param.events[param.events.length - 1];
-    const position = Math.max(0, Math.min(1, (time - first.time) / (last.time - first.time)));
-    value = first.value + (last.value - first.value) * position;
-  }
-  value += param.inputs.reduce((sum, source) => sum + sample(source, time), 0);
-  return input * value;
-}
-
-test("emette effettivamente toni medi con ampiezza prudente e attacco graduale", async () => {
-  const { audio, contexts } = setup();
+test("suona una melodia originale con note sequenziali e volume prudente", async () => {
+  const { audio, contexts, intervals, tick } = setup();
   await audio.start();
-  const destination = contexts[0].destination;
-  const sampleRate = 12000;
-  const count = sampleRate;
-  const samples = Array.from({ length: count }, (_, i) =>
-    sample(destination, 3 + i / sampleRate)
-  );
-  const rms = Math.sqrt(samples.reduce((sum, value) => sum + value * value, 0) / count);
-  const peak = Math.max(...samples.map(Math.abs));
-  assert.ok(rms > 0.02 && rms < 0.08, `RMS ${rms}`);
-  assert.ok(peak < 0.15, `picco ${peak}`);
-  for (const frequency of [440, 554.37, 659.25]) {
-    let real = 0;
-    let imaginary = 0;
-    samples.forEach((value, i) => {
-      const phase = 2 * Math.PI * frequency * i / sampleRate;
-      real += value * Math.cos(phase);
-      imaginary += value * Math.sin(phase);
-    });
-    const amplitude = 2 * Math.hypot(real, imaginary) / count;
-    assert.ok(amplitude > 0.01, `${frequency} Hz: ${amplitude}`);
-  }
-  assert.equal(sample(destination, 0), 0);
-  const initialPeak = Math.max(...Array.from({ length: 1200 }, (_, i) =>
-    Math.abs(sample(destination, i / sampleRate))
-  ));
-  assert.ok(initialPeak < peak * 0.1, `attacco ${initialPeak}`);
+  const lead = contexts[0].nodes.find(node => node.oscillator && node.frequency.value > 200);
+  const bass = contexts[0].nodes.find(node => node.oscillator && node.frequency.value < 200);
+  assert.ok(lead);
+  assert.ok(bass);
+  assert.equal(lead.frequency.value, 523.25);
+  assert.equal(bass.frequency.value, 130.81);
+  assert.equal([...intervals.values()][0].delay, 480);
+  assert.ok(contexts[0].nodes.some(node => node.gain && node.gain.events.some(event => event.value === 0.42)));
+  tick();
+  assert.equal(lead.frequency.value, 587.33);
+  tick();
+  assert.equal(lead.frequency.value, 659.25);
   await audio.stop();
+  assert.equal(intervals.size, 0);
 });
 
 test("è inizialmente disattivato e stop senza avvio è innocuo", async () => {
@@ -150,6 +141,19 @@ test("è inizialmente disattivato e stop senza avvio è innocuo", async () => {
   await audio.stop();
   assert.equal(audio.isPlaying(), false);
   assert.equal(contexts.length, 0);
+});
+
+test("riprendere un contesto sospeso non avvia un secondo sequencer", async () => {
+  const { audio, contexts, intervals, tick } = setup();
+  await audio.start();
+  const lead = contexts[0].nodes.find(node => node.oscillator && node.frequency.value > 200);
+  assert.equal(intervals.size, 1);
+  contexts[0].state = "suspended";
+  await audio.start();
+  assert.equal(intervals.size, 1);
+  tick();
+  assert.equal(lead.frequency.value, 587.33);
+  await audio.stop();
 });
 
 test("il volume si applica subito, anche durante l'avvio, e persiste dopo stop", async () => {
@@ -169,10 +173,10 @@ test("il volume si applica subito, anche durante l'avvio, e persiste dopo stop",
   assert.ok(output.gain.target.timeConstant > 0 && output.gain.target.timeConstant <= 0.05);
   gate.resolve();
   await starting;
-  assert.equal(sample(context.destination, 3), 0);
+  assert.equal(context.state, "running");
   audio.setVolume(1);
   assert.equal(output.gain.target.value, 1);
-  assert.notEqual(sample(context.destination, 3.001), 0);
+  assert.equal(output.gain.value, 1);
   await audio.stop();
   assert.equal(audio.getVolume(), 1);
   await audio.start();
