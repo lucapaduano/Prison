@@ -2,6 +2,7 @@
   "use strict";
 
   var current = null;
+  var volume = 0.8;
 
   function throwErrors(errors) {
     if (errors.length === 1) throw errors[0];
@@ -79,13 +80,18 @@
     }
 
     try {
+      var output = keep(context.createGain());
+      output.gain.value = volume;
+      output.connect(context.destination);
+      session.output = output;
+
       var master = keep(context.createGain());
       master.gain.setValueAtTime(0, context.currentTime);
-      master.gain.linearRampToValueAtTime(0.045, context.currentTime + 2);
-      master.connect(context.destination);
+      master.gain.linearRampToValueAtTime(0.16, context.currentTime + 2);
+      master.connect(output);
 
       var breath = keep(context.createGain());
-      breath.gain.value = 0.5;
+      breath.gain.value = 0.65;
       breath.connect(master);
 
       var slow = keep(context.createOscillator());
@@ -96,12 +102,12 @@
       depth.connect(breath.gain);
       startOscillator(slow);
 
-      [110, 164.81, 220].forEach(function (frequency, index) {
+      [440, 554.37, 659.25].forEach(function (frequency, index) {
         var oscillator = keep(context.createOscillator());
         var voice = keep(context.createGain());
         oscillator.type = "sine";
         oscillator.frequency.value = frequency;
-        voice.gain.value = [0.38, 0.22, 0.12][index];
+        voice.gain.value = [0.34, 0.20, 0.14][index];
         oscillator.connect(voice);
         voice.connect(breath);
         startOscillator(oscillator);
@@ -151,5 +157,22 @@
     return !!current && !current.disposed && current.context.state === "running";
   }
 
-  window.PrisonAmbientAudio = { start: start, stop: stop, isPlaying: isPlaying };
+  function setVolume(value) {
+    if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 1) {
+      throw new RangeError("Volume non valido: usare un numero tra 0 e 1");
+    }
+    if (current && !current.disposed) {
+      current.output.gain.setTargetAtTime(value, current.context.currentTime, 0.02);
+    }
+    volume = value;
+  }
+
+  function getVolume() {
+    return volume;
+  }
+
+  window.PrisonAmbientAudio = {
+    start: start, stop: stop, isPlaying: isPlaying,
+    setVolume: setVolume, getVolume: getVolume
+  };
 }());
