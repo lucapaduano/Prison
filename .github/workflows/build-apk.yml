@@ -7,7 +7,6 @@ on:
       - 'prison_manager_android/**'
       - '.github/workflows/build-apk.yml'
   push:
-    branches: [main]
     paths:
       - 'prison_manager_android/**'
       - '.github/workflows/build-apk.yml'
