@@ -4,13 +4,12 @@ Gioco gestionale offline in italiano, con visuale isometrica 2D. Include costruz
 
 ## Creazione dell'APK
 
-Il progetto include una GitHub Action che compila automaticamente l'APK di debug su un runner Android-ready.
+La GitHub Action in `.github/workflows` nella root del repository compila l'APK di debug su un runner Android-ready quando il progetto viene aggiornato o tramite avvio manuale.
 
-1. Crea un repository GitHub e carica il contenuto di questa cartella.
-2. Apri la scheda **Actions** del repository.
-3. Avvia **Build Android APK** (oppure attendi il completamento del push su `main`).
-4. Apri l'esecuzione completata e scarica l'artifact **PrisonManager-debug-apk**.
-5. Estrai `app-debug.apk` e installalo su Android. Se richiesto, autorizza l'installazione da quella sorgente.
+1. Apri la scheda **Actions** del repository e seleziona **Build Android APK**.
+2. Seleziona **Run workflow** per avviare manualmente la build, oppure attendi il completamento della build automatica.
+3. Apri l'esecuzione completata e scarica l'artifact **PrisonManager-debug-apk**.
+4. Estrai `app-debug.apk` e installalo su Android. Se richiesto, autorizza l'installazione da quella sorgente.
 
 ## Requisiti di build
 - JDK 17
