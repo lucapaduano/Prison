@@ -1,0 +1,51 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'prison_manager_android/**'
+      - '.github/workflows/build-apk.yml'
+  push:
+    paths:
+      - 'prison_manager_android/**'
+      - '.github/workflows/build-apk.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Prepare stable test signing key
+        env:
+          ANDROID_SIGNING_KEY_BASE64: ${{ secrets.ANDROID_SIGNING_KEY_BASE64 }}
+          ANDROID_SIGNING_KEY_PASSWORD: ${{ secrets.ANDROID_SIGNING_KEY_PASSWORD }}
+        run: |
+          if [ -z "$ANDROID_SIGNING_KEY_BASE64" ] && [ -z "$ANDROID_SIGNING_KEY_PASSWORD" ]; then
+            echo "::warning::Stable signing secrets are not configured; this build will use the runner debug key."
+            exit 0
+          fi
+          if [ -z "$ANDROID_SIGNING_KEY_BASE64" ] || [ -z "$ANDROID_SIGNING_KEY_PASSWORD" ]; then
+            echo "::error::Configure both ANDROID_SIGNING_KEY_BASE64 and ANDROID_SIGNING_KEY_PASSWORD."
+            exit 1
+          fi
+          echo "$ANDROID_SIGNING_KEY_BASE64" | base64 --decode > "$RUNNER_TEMP/prison-manager-test.keystore"
+          echo "APK_SIGNING_STORE_FILE=$RUNNER_TEMP/prison-manager-test.keystore" >> "$GITHUB_ENV"
+      - name: Build debug APK
+        env:
+          APK_SIGNING_KEY_PASSWORD: ${{ secrets.ANDROID_SIGNING_KEY_PASSWORD }}
+        run: gradle -p prison_manager_android assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PrisonManager-debug-apk
+          path: prison_manager_android/app/build/outputs/apk/debug/app-debug.apk
